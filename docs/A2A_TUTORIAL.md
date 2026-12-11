@@ -10,6 +10,14 @@ Robita works on **both sides** of A2A:
 
 ---
 
+## Before You Start
+
+- Start **locally first** using Python 3.10+ (zero external server dependencies) to verify A2A handshakes end to end.
+- To connect **outbound to Robita Cloud**, create a Personal API Key (`pat_...`) under **Settings → API Keys & Connected Agents**.
+- To let Robita call **your own server**, expose your agent over **HTTPS** with a Bearer token so Robita's IP-pinned outbound transport can validate it safely.
+
+---
+
 ## Endpoints Overview
 
 | Purpose | Method & Path | Auth |
@@ -43,7 +51,7 @@ cd examples/a2a/client
 pip install -r requirements.txt
 export ROBITA_API_KEY="pat_your_key_here"
 
-# Discover card only
+# Discover card only (safe read-only test)
 python robita_a2a_client.py --discover-only
 
 # Send message/send + verify with tasks/get
@@ -67,15 +75,13 @@ python robita_a2a_client.py --message "Give me a crisp summary of Project Phoeni
   }
 }
 ```
-Notice A2A v1.0 conventions:
-- Include header `A2A-Version: 1.0`.
-- Use `"role": "ROLE_USER"` and `"parts": [{"text": "..."}]` (do **not** use legacy v0.3 `kind: "text"`).
+> **Important A2A v1.0 Tip:** Include header `A2A-Version: 1.0`, use `"role": "ROLE_USER"`, and write parts as `[{"text": "..."}]` (do **not** use legacy v0.3 `kind: "text"`).
 
 ---
 
 ## Step 3 — Run Your Own External A2A v1.0 Peer Agent
 
-We provide a zero-dependency Python A2A v1.0 server at [`examples/a2a/server/sample_a2a_agent.py`](../examples/a2a/server/sample_a2a_agent.py).
+We provide a zero-dependency Python A2A v1.0 server at [`examples/a2a/server/sample_a2a_agent.py`](../examples/a2a/server/sample_a2a_agent.py). Edit `handle_user_prompt(prompt)` to wire in your own API, CRM, or database.
 
 ### 1. Start the Server Locally
 ```bash
@@ -106,9 +112,11 @@ Then inside **Robita**:
 
 ---
 
-## Enterprise Governance (`Policy P16`)
-In **Enterprise Console (`/org/a2a`)**, organization admins can toggle:
-- Inbound A2A access (`a2a_inbound_allowed`)
-- Outbound A2A peer calls (`a2a_outbound_allowed`)
-- Allowed / blocked remote A2A domains (`allowed_a2a_domains`, `blocked_a2a_domains`)
-- Company-wide shared A2A agent directories
+## Troubleshooting & Common Errors
+
+| Issue | Likely Cause | Fix |
+|---|---|---|
+| `403 policy_denied` (`P13` / `P16`) | Organization policy disables inbound or outbound A2A | Ask your admin to allow A2A (or your domain) in **Enterprise Console → A2A (`P16`)**. |
+| `400` validation error on `parts` | Legacy v0.3 `{"kind": "text", "text": "..."}` used | Remove `kind` and send canonical v1.0 `{"text": "..."}` with `"role": "ROLE_USER"`. |
+| **Test Peer** fails in Settings | Local `http://127.0.0.1` or private LAN IP entered | Robita blocks private/loopback SSRF targets; expose your peer on public HTTPS (e.g. Cloudflare Tunnel). |
+| `a2a_loop_detected` | Agent delegation depth limit reached | Ensure agents do not recursively delegate back to Robita without stopping criteria. |

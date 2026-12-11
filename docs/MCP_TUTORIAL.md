@@ -7,6 +7,15 @@ External clients such as **Claude Desktop**, **Cursor**, **VS Code**, **n8n**, *
 
 ---
 
+## Before You Start
+
+- Have a **Robita** account at `https://chat.robita.tech`.
+- For Python: Python 3.10+ (`pip install -r examples/mcp/python/requirements.txt`).
+- For Node.js: Node.js 20+ (no npm install required).
+- If you belong to an **Enterprise company**, confirm external MCP / API Keys are enabled under **Enterprise Console → Policy P15**.
+
+---
+
 ## Step 1 — Choose Authentication (API Key or OAuth 2.1)
 
 ### Option A: Personal API Key (`pat_...`) — Fastest for Scripts & Desktop Configs
@@ -14,12 +23,15 @@ External clients such as **Claude Desktop**, **Cursor**, **VS Code**, **n8n**, *
 2. Click **Create API Key**.
 3. Choose:
    - **Name:** e.g. `Claude Desktop` or `Release Script`
-   - **Scopes:** grant only what the client needs (e.g. `mcp:self`, `mcp:ask`, `mcp:research`, `mcp:projects-read`)
+   - **Scopes:** grant only what the client needs (start with `mcp:self` and `mcp:ask`)
    - **Lock (optional):** lock the key to a single **Project** or **Workspace**
    - **Expiry & Monthly Credit Limit:** keys with write/send/delete scopes require an expiry (`7`, `30`, `90`, or `365` days) and a monthly credit cap
-4. Copy the generated `pat_...` token once and store it securely (`export ROBITA_API_KEY="pat_..."`).
+4. Copy the generated `pat_...` token once and export it:
+   ```bash
+   export ROBITA_API_KEY="pat_your_key_here"
+   ```
 
-### Option B: OAuth 2.1 with Dynamic Client Registration (Recommended for Apps)
+### Option B: OAuth 2.1 with Dynamic Client Registration (Recommended for Third-Party Apps)
 OAuth-capable MCP clients automatically discover Robita's Protected Resource Metadata at:
 - `GET https://chat.robita.tech/.well-known/oauth-protected-resource/api/v1/mcp`
 
@@ -45,7 +57,7 @@ Add Robita to your MCP client configuration (see [`examples/mcp/claude_desktop_c
 }
 ```
 
-Restart your client and ask: *"Use Robita's `robita_whoami` tool to confirm which scopes and project lock I am connected with."*
+> **Tip:** Restart Claude Desktop / Cursor completely after saving the config, then start with a safe smoke prompt: *"Call `robita_whoami` to verify my connection and active scopes."*
 
 ---
 
@@ -58,13 +70,13 @@ cd examples/mcp/python
 pip install -r requirements.txt
 export ROBITA_API_KEY="pat_your_key_here"
 
-# Inspect negotiated server capabilities & available tools
+# 1. Inspect negotiated server capabilities & available tools
 python robita_mcp_client.py
 
-# Call a tool
+# 2. Verify key scopes, locks, and remaining monthly credits
 python robita_mcp_client.py --call robita_whoami
 
-# Ask Robita a question inside your account
+# 3. Ask Robita a question inside your account
 python robita_mcp_client.py --call robita_chat --args '{"message":"List my top 3 priorities today"}'
 ```
 
@@ -125,7 +137,18 @@ curl -sS -X POST https://chat.robita.tech/api/v1/mcp \
 
 ---
 
+## Troubleshooting & Common Errors
+
+| HTTP / JSON-RPC Error | Cause | How to Fix |
+|---|---|---|
+| `401 Unauthorized` | Missing, revoked, or expired `pat_...` token | Create a new API key in **Settings → API Keys** and export `ROBITA_API_KEY`. |
+| `403 policy_denied` (`P15`) | Organization policy disables external MCP or API keys | Ask your company admin to allow MCP/API Keys in **Enterprise Console → MCP (`P15`)**. |
+| `400` (`-32020`) | Missing `MCP-Protocol-Version` header after `initialize` | Always pass `MCP-Protocol-Version: 2025-11-25` on `tools/list` and `tools/call`. |
+| `credential_lock_mismatch` | Tool called outside the key's locked Project/Workspace | Pass the locked project ID or create a key with the scope you need. |
+| Tool returns `pending_approval` | High-risk action (`mail_send`, `share_create`, `contacts_delete`) | Open Robita in your browser and approve or edit the pending action card. |
+
+---
+
 ## Safety & Governance Built In
-- **Human Approval Cards:** High-risk actions (`mail_send`, `mail_reply`, `mail_delete`, `talk_send_message`, `calendar_attendee_invite`, `share_create`, `contacts_delete`) pause with an approval card inside Robita instead of executing silently.
+- **Human Approval Cards:** High-risk actions pause with an approval card inside Robita instead of executing silently.
 - **Fair Queue & Resource Protection:** Heavy MCP tools run via Robita's `LANE_EXTERNAL` fair queue and worker pool with per-key rate limits and credit budgets.
-- **Enterprise Policy `P15`:** Company administrators can enable/disable external MCP clients and personal API keys or cap keys per user in **Enterprise Console → MCP & API Keys**.

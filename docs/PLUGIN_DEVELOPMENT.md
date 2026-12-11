@@ -121,3 +121,18 @@ docker run --rm \
 ```
 
 Expose it behind TLS (`https://mcp.yourdomain.com/mcp`) and reference that public HTTPS URL in `mcp.json`.
+
+---
+
+## 6. Tips & Troubleshooting
+
+- **Always run `robita-plugin validate .` before packing or publishing.** It catches forbidden symlinks, invalid slugs, `stdio` servers in `mcp.json`, and HTML sandbox violations in seconds.
+- **Test in `private` visibility first:** Publishing with `--visibility private` runs the full server-side scanner and immediately signs your bundle with Ed25519 so only your account can install and test it before submitting to `org` or `public-lab`.
+- **Keep `.vscode/` and secrets out of ZIPs:** `robita-plugin pack` automatically excludes `.vscode/`, `docker/`, `.git/`, and `.env` so your ZIP stays small and clean.
+
+| Verifier Error Code | Meaning | Fix |
+|---|---|---|
+| `stdio_not_allowed` | `mcp.json` uses `"type": "stdio"` | Replace with a remote `"type": "streamable-http"` `https://...` URL. |
+| `external_script_forbidden` | `<script src="https://...">` in `tech.robita/ui/` | Inline your JS/CSS inside your sealed HTML bundle (`connect-src 'none'`). |
+| `network_api_forbidden` | `fetch()`, `XMLHttpRequest`, or `WebSocket` in UI | Sealed HTML UIs cannot call the network directly; expose tools/data via plugin skills or remote MCP. |
+| `sandbox_escape_forbidden` | `localStorage`, `sessionStorage`, `document.cookie`, or `window.parent` | Remove frame/storage access from UI scripts. |

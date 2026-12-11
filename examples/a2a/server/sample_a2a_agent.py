@@ -1,14 +1,27 @@
-"""Minimal A2A v1.0 External Peer Agent (Python standard library only).
+"""Minimal External A2A v1.0 Peer Agent (Python Standard Library Only).
 
-Exposes canonical A2A v1.0 endpoints so Robita can discover and call this agent
-as an external peer (`Settings -> Connected A2A Agents`):
-- `GET  /.well-known/agent-card.json`
-- `POST /a2a` (`message/send`, `tasks/get`, `tasks/cancel`)
-- `POST /v1/message:send` & `GET /v1/tasks/<task_id>`
+=============================================================================
+HOW TO RUN & CONNECT TO ROBITA
+=============================================================================
+1. Start locally for testing (zero pip packages needed):
+     python sample_a2a_agent.py --port 8790
 
-Run locally:
-    python sample_a2a_agent.py --port 8790
-    python sample_a2a_agent.py --port 8790 --bearer-token "secret-peer-token"
+2. Verify locally with our A2A client:
+     python ../client/robita_a2a_client.py \\
+       --base-url http://127.0.0.1:8790 \\
+       --rpc-url http://127.0.0.1:8790/a2a \\
+       --message "Check order #1042"
+
+3. Deploy behind HTTPS (e.g. Docker + Caddy/Cloudflare Tunnel) with a token:
+     export A2A_BEARER_TOKEN="choose-a-strong-secret"
+     python sample_a2a_agent.py --host 0.0.0.0 --port 8790 --public-url https://a2a.yourdomain.com
+
+4. Register in Robita:
+     Settings -> Connected A2A Agents -> Add https://a2a.yourdomain.com + token -> Test Peer
+
+Customize `handle_user_prompt(prompt)` below to connect your own CRM, ERP,
+database, or LLM pipeline cleanly.
+=============================================================================
 """
 
 from __future__ import annotations
@@ -25,10 +38,26 @@ from urllib.parse import urlparse
 
 
 def _now_iso() -> str:
+    """Return an RFC 3339 / ISO-8601 UTC timestamp for A2A task status updates."""
     return datetime.now(timezone.utc).isoformat()
 
 
+def handle_user_prompt(prompt: str) -> str:
+    """Process an incoming A2A prompt and return the agent's text reply.
+
+    --- YOUR BUSINESS LOGIC GOES HERE ---
+    Replace this function body with calls to your own internal APIs,
+    database lookups, or local LLM agent.
+    """
+    return (
+        f"[Sample External A2A v1.0 Agent] Received: {prompt!r}. "
+        f"Processed cleanly at {_now_iso()}."
+    )
+
+
 class A2AStore:
+    """Thread-safe in-memory task store and A2A v1.0 Agent Card provider."""
+
     def __init__(self, public_url: str, *, bearer_token: str = "") -> None:
         self.public_url = public_url.rstrip("/")
         self.bearer_token = bearer_token
@@ -36,9 +65,10 @@ class A2AStore:
         self._lock = threading.Lock()
 
     def agent_card(self) -> dict[str, Any]:
+        """Return an A2A v1.0 compliant discovery document (`/.well-known/agent-card.json`)."""
         return {
             "name": "Sample External Order Status Agent",
-            "description": "Reference A2A v1.0 external peer agent that answers Echo/Order queries for Robita.",
+            "description": "Reference A2A v1.0 external peer agent for Robita.",
             "version": "1.0.0",
             "supportedInterfaces": [
                 {
@@ -70,17 +100,18 @@ class A2AStore:
         }
 
     def handle_message_send(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Extract user text parts, invoke business logic, and store the completed Task."""
         msg = params.get("message") or {}
         parts = msg.get("parts") or []
+
+        # A2A v1.0 represents text directly as `{"text": "..."}` inside parts.
         user_texts = [p.get("text", "") for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str)]
         prompt = "\n".join(t for t in user_texts if t).strip() or "(empty message)"
 
+        reply_text = handle_user_prompt(prompt)
         task_id = f"task-{uuid.uuid4().hex[:12]}"
         context_id = msg.get("contextId") or f"ctx-{uuid.uuid4().hex[:10]}"
-        reply_text = (
-            f"[Sample External A2A v1.0 Agent] Received: {prompt!r}. "
-            f"Processed cleanly at {_now_iso()}."
-        )
+
         task = {
             "id": task_id,
             "contextId": context_id,
@@ -106,10 +137,12 @@ class A2AStore:
         return task
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
+        """Look up a previously created task by ID."""
         with self._lock:
             return self._tasks.get(task_id)
 
     def cancel_task(self, task_id: str) -> dict[str, Any] | None:
+        """Mark a task as cancelled if it exists."""
         with self._lock:
             task = self._tasks.get(task_id)
             if not task:
@@ -120,6 +153,8 @@ class A2AStore:
 
 
 def make_handler(store: A2AStore):
+    """Create an HTTP handler bound to the given ``A2AStore`` instance."""
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
             return
@@ -129,6 +164,7 @@ def make_handler(store: A2AStore):
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
+            # Every A2A v1.0 response advertises the protocol version header.
             self.send_header("A2A-Version", "1.0")
             self.end_headers()
             self.wfile.write(raw)
@@ -136,8 +172,7 @@ def make_handler(store: A2AStore):
         def _authorized(self) -> bool:
             if not store.bearer_token:
                 return True
-            auth = self.headers.get("Authorization", "")
-            return auth == f"Bearer {store.bearer_token}"
+            return self.headers.get("Authorization", "") == f"Bearer {store.bearer_token}"
 
         def _read_json(self) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length") or "0")
@@ -147,8 +182,12 @@ def make_handler(store: A2AStore):
 
         def do_GET(self) -> None:
             path = urlparse(self.path).path
+            # Public Agent Card endpoint does not require auth so peers can discover capabilities.
             if path == "/.well-known/agent-card.json":
                 self._send_json(200, store.agent_card())
+                return
+            if path == "/healthz":
+                self._send_json(200, {"ok": True})
                 return
             if not self._authorized():
                 self._send_json(401, {"error": "unauthorized"})
@@ -161,9 +200,6 @@ def make_handler(store: A2AStore):
                     return
                 self._send_json(200, task)
                 return
-            if path == "/healthz":
-                self._send_json(200, {"ok": True})
-                return
             self._send_json(404, {"error": "not_found"})
 
         def do_POST(self) -> None:
@@ -173,6 +209,7 @@ def make_handler(store: A2AStore):
             path = urlparse(self.path).path
             body = self._read_json()
 
+            # JSON-RPC 2.0 binding (used by default when registered as an A2A peer).
             if path == "/a2a":
                 rpc_id = body.get("id")
                 method = body.get("method")
@@ -184,20 +221,30 @@ def make_handler(store: A2AStore):
                 if method == "tasks/get":
                     task = store.get_task(str(params.get("id") or ""))
                     if not task:
-                        self._send_json(404, {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32001, "message": "Task not found"}})
+                        self._send_json(
+                            404,
+                            {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32001, "message": "Task not found"}},
+                        )
                         return
                     self._send_json(200, {"jsonrpc": "2.0", "id": rpc_id, "result": task})
                     return
                 if method == "tasks/cancel":
                     task = store.cancel_task(str(params.get("id") or ""))
                     if not task:
-                        self._send_json(404, {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32001, "message": "Task not found"}})
+                        self._send_json(
+                            404,
+                            {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32001, "message": "Task not found"}},
+                        )
                         return
                     self._send_json(200, {"jsonrpc": "2.0", "id": rpc_id, "result": task})
                     return
-                self._send_json(400, {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": f"Method not found: {method}"}})
+                self._send_json(
+                    400,
+                    {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32601, "message": f"Method not found: {method}"}},
+                )
                 return
 
+            # HTTP+JSON REST binding alternative.
             if path == "/v1/message:send":
                 self._send_json(200, store.handle_message_send(body))
                 return
@@ -211,7 +258,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Sample external A2A v1.0 peer agent")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8790)
-    parser.add_argument("--public-url", default="")
+    parser.add_argument("--public-url", default="", help="Public HTTPS base URL advertised in Agent Card")
     parser.add_argument("--bearer-token", default=os.environ.get("A2A_BEARER_TOKEN", ""))
     args = parser.parse_args()
 

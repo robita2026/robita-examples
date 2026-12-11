@@ -63,3 +63,25 @@ def test_validate_rejects_external_script_and_stdio_mcp(tmp_path: Path):
     )
     issues2 = validate_plugin_dir(plugin_dir)
     assert any(i.code == "stdio_not_allowed" for i in issues2)
+
+
+def test_boundary_safe_network_and_storage_checks(tmp_path: Path):
+    plugin_dir = tmp_path / "clean-ui"
+    assert main(["init", "clean-ui", "--template", "html-ui", "--dir", str(plugin_dir)]) == 0
+    html_file = plugin_dir / "tech.robita" / "ui" / "index.html"
+
+    # Safe function name containing 'fetch' as a substring should not trigger network_api_forbidden.
+    html_file.write_text(
+        "<html><body><script>function prefetchNotes(){ return 'ok'; }</script></body></html>",
+        encoding="utf-8",
+    )
+    assert validate_plugin_dir(plugin_dir) == []
+
+    # Real fetch() call or localStorage access must be rejected cleanly.
+    html_file.write_text(
+        "<html><body><script>fetch('https://example.com'); localStorage.getItem('x');</script></body></html>",
+        encoding="utf-8",
+    )
+    codes = {i.code for i in validate_plugin_dir(plugin_dir)}
+    assert "network_api_forbidden" in codes
+    assert "sandbox_escape_forbidden" in codes
