@@ -1,0 +1,27 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug mcp-docker-starter MCP Server",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/docker/mcp_server.py",
+      "console": "integratedTerminal",
+      "env": {
+        "PORT": "8787",
+        "HOST": "127.0.0.1"
+      }
+    },
+    {
+      "name": "Validate Plugin Bundle",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "robita_plugin_sdk.cli",
+      "args": [
+        "validate",
+        "${workspaceFolder}"
+      ],
+      "console": "integratedTerminal"
+    }
+  ]
+}

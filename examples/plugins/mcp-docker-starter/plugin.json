@@ -1,0 +1,47 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mcp-docker-starter",
+  "version": "1.0.0",
+  "description": "Mcp Docker Starter custom plugin for Robita.",
+  "author": {
+    "name": "Your Name"
+  },
+  "license": "MIT",
+  "keywords": [
+    "mcp-docker-starter",
+    "robita",
+    "mcp-docker"
+  ],
+  "extensions": {
+    "tech.robita": {
+      "title": "Mcp Docker Starter",
+      "category": "productivity",
+      "text": {
+        "en": {
+          "tagline": "Mcp Docker Starter plugin for Robita Markt.",
+          "description": "Custom Agent Plugins v1.0 bundle for Mcp Docker Starter."
+        },
+        "de": {
+          "tagline": "Mcp Docker Starter-Plugin für Robita Markt.",
+          "description": "Eigenes Agent-Plugins-v1.0-Paket für Mcp Docker Starter."
+        },
+        "fr": {
+          "tagline": "Plugin Mcp Docker Starter pour Robita Markt.",
+          "description": "Paquet Agent Plugins v1.0 personnalisé pour Mcp Docker Starter."
+        },
+        "ar": {
+          "tagline": "إضافة Mcp Docker Starter لسوق Robita Markt.",
+          "description": "حزمة Agent Plugins v1.0 مخصّصة لـ Mcp Docker Starter."
+        }
+      },
+      "permissions": {
+        "reads": [
+          "project:rag"
+        ],
+        "writes": [],
+        "externalHosts": [],
+        "approvalRequired": false
+      }
+    }
+  }
+}

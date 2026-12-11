@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 280" width="880" height="280" font-family="Inter, system-ui, -apple-system, sans-serif">
+  <rect width="880" height="280" rx="14" fill="#0f172a"/>
+  <text x="440" y="34" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">Robita Custom Plugin Security Model (Golden Rule 21)</text>
+
+  <!-- Left box: Declarative Plugin -->
+  <rect x="36" y="62" width="388" height="190" rx="12" fill="#064e3b" stroke="#34d399" stroke-width="1.5"/>
+  <text x="230" y="90" text-anchor="middle" fill="#6ee7b7" font-size="15" font-weight="700">Declarative Plugin (Hosted Safely in Robita)</text>
+  <text x="58" y="120" fill="#d1fae5" font-size="12">• Agent Plugins v1.0 manifest (plugin.json) + SKILL.md</text>
+  <text x="58" y="144" fill="#d1fae5" font-size="12">• Optional RTalk channel bot bound to a Project KB</text>
+  <text x="58" y="168" fill="#d1fae5" font-size="12">• Optional Sealed HTML UI (connect-src 'none' CSP)</text>
+  <text x="58" y="192" fill="#d1fae5" font-size="12">• Scanned (paths, ZIP bombs, ClamAV, static HTML rules)</text>
+  <text x="58" y="216" fill="#a7f3d0" font-size="12" font-weight="600">• Ed25519-signed before Private / Org / Robita.Tech Lab activation</text>
+
+  <!-- Right box: Custom Code -->
+  <rect x="456" y="62" width="388" height="190" rx="12" fill="#1e293b" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="650" y="90" text-anchor="middle" fill="#fbbf24" font-size="15" font-weight="700">Custom Code Plugin (Remote Container Isolation)</text>
+  <text x="478" y="120" fill="#fef3c7" font-size="12">• Runs on YOUR host / isolated Docker container —</text>
+  <text x="490" y="138" fill="#fca5a5" font-size="12" font-weight="600">NEVER inside robita-core or robita-worker</text>
+  <text x="478" y="164" fill="#e2e8f0" font-size="12">• HTTPS streamable-http MCP in mcp.json (no local stdio)</text>
+  <text x="478" y="188" fill="#e2e8f0" font-size="12">• Non-root USER, --read-only, --cap-drop=ALL</text>
+  <text x="478" y="212" fill="#e2e8f0" font-size="12">• SSRF IP-pinned outbound transport blocks private/metadata IPs</text>
+</svg>

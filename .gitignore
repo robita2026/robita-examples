@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+dist/
+*.egg-info/
+.pytest_cache/
+.env
+*.local.json
+!examples/mcp/claude_desktop_config.json

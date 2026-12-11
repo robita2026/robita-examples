@@ -1,0 +1,70 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "acmenova-customer-service",
+  "version": "1.0.0",
+  "description": "Scoped RTalk AI Customer Service assistant for AcmeNova GmbH grounded strictly in bound Project documentation.",
+  "author": {
+    "name": "AcmeNova GmbH · Robita Lab",
+    "url": "https://robita.tech/lab"
+  },
+  "homepage": "https://robita.tech/lab",
+  "license": "MIT",
+  "keywords": [
+    "acmenova",
+    "customer-service",
+    "rtalk",
+    "support-bot",
+    "rag"
+  ],
+  "extensions": {
+    "tech.robita": {
+      "title": "AcmeNova AI Customer Service",
+      "category": "support",
+      "text": {
+        "en": {
+          "tagline": "Grounded RTalk customer support bot answering from AcmeNova project docs with citations and honest escalation.",
+          "description": "Binds to a Robita Project containing AcmeNova GmbH documentation and an RTalk support channel. Automatically answers product, warranty, SLA, and troubleshooting questions with document citations and escalates honestly when a fact is undocumented.",
+          "insideRobita": "Replies automatically in your bound RTalk channel under bot:acmenova-customer-service while active."
+        },
+        "de": {
+          "tagline": "RTalk-Kundensupport-Bot auf Basis der AcmeNova-Projektdokumentation mit Quellenangaben und ehrlicher Eskalation.",
+          "description": "Verbindet ein Robita-Projekt mit AcmeNova-GmbH-Dokumenten mit einem RTalk-Support-Kanal. Beantwortet Produkt-, Garantie-, SLA- und Fehlerfragen mit Dokumentzitaten und eskaliert ehrlich bei fehlenden Angaben.",
+          "insideRobita": "Antwortet im gebundenen RTalk-Kanal automatisch als bot:acmenova-customer-service, solange das Plugin aktiv ist."
+        },
+        "fr": {
+          "tagline": "Bot de support client RTalk fondé sur la documentation AcmeNova avec citations et escalade honnête.",
+          "description": "Se lie à un projet Robita contenant la documentation AcmeNova GmbH et à un canal RTalk. Répond avec citations aux questions produit, garantie, SLA et dépannage, et escalade honnêtement si l’information manque.",
+          "insideRobita": "Répond automatiquement dans votre canal RTalk lié sous l’identité bot:acmenova-customer-service."
+        },
+        "ar": {
+          "tagline": "بوت دعم عملاء RTalk يعتمد على مستندات مشروع AcmeNova مع الاستشهاد بالمصادر والتصعيد الصادق.",
+          "description": "يرتبط بمشروع Robita يحتوي على مستندات AcmeNova GmbH وبقناة دعم RTalk. يجيب تلقائيًا مع ذكر المصادر ويصعّد بصدق عند عدم توفر المعلومة في المستندات.",
+          "insideRobita": "يرد تلقائيًا في قناة RTalk المرتبطة بهوية bot:acmenova-customer-service طالما الإضافة مفعّلة."
+        }
+      },
+      "permissions": {
+        "reads": [
+          "project:rag",
+          "talk:channel:read"
+        ],
+        "writes": [
+          "talk:channel:reply"
+        ],
+        "externalHosts": [],
+        "approvalRequired": false
+      },
+      "rtalkBot": {
+        "enabled": true,
+        "trigger": "channel_message",
+        "ignoreBots": true,
+        "scopes": [
+          "talk:channel:read",
+          "talk:channel:reply"
+        ],
+        "bindProjectRag": true,
+        "maxRepliesPerMinute": 10,
+        "maxCreditsPerDay": 5000
+      }
+    }
+  }
+}
