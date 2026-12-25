@@ -6,7 +6,9 @@ For team leads who write the same report each week. It makes one page from notes
 
 1. Run `python tools/pack_skills.py` in the main folder. In Robita, open **Settings ▸ Advanced ▸ My skills**, press **Import** and choose `dist/skills/weekly-report.zip`.
 2. Open a chat and attach the files from `samples`.
-3. Type `/`, pick **weekly-report** and write: "Write the weekly report for week 50."
+3. Type `/`, pick **weekly-report** and write: "Show me the weekly report for week 50 here in the chat."
+
+Want a file instead? Ask for one. Robita then asks for your OK before it saves it.
 
 ## What you should see
 
