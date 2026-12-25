@@ -136,12 +136,6 @@ def vscode_tasks_json(name: str) -> str:
                         "command": f"docker build -f docker/Dockerfile -t {name}-mcp:local docker/",
                         "problemMatcher": [],
                     },
-                    {
-                        "label": "Robita Plugin: Publish to My Markt (Private)",
-                        "type": "shell",
-                        "command": "robita-plugin publish . --server ${env:ROBITA_SERVER_URL} --token ${env:ROBITA_API_TOKEN} --visibility private",
-                        "problemMatcher": [],
-                    },
                 ],
             },
             indent=2,

@@ -1,4 +1,4 @@
-"""CLI for Robita Plugin SDK: ``robita-plugin {init,validate,dev,pack,publish}``."""
+"""CLI for Robita Plugin SDK: ``robita-plugin {init,validate,dev,pack}``."""
 
 from __future__ import annotations
 
@@ -291,57 +291,6 @@ def cmd_pack(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_publish(args: argparse.Namespace) -> int:
-    src = Path(args.source)
-    if src.is_dir():
-        out = src / "dist" / f"{src.resolve().name}.agent-plugin.zip"
-        try:
-            zip_path, _digest, _count = pack_plugin_dir(src, out)
-        except ValueError as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 1
-    elif src.is_file():
-        zip_path = src
-    else:
-        print(f"error: source not found: {src}", file=sys.stderr)
-        return 2
-
-    server = (args.server or os.environ.get("ROBITA_SERVER_URL") or "").rstrip("/")
-    token = args.token or os.environ.get("ROBITA_API_TOKEN") or ""
-    if not server or not token:
-        print("error: --server (or ROBITA_SERVER_URL) and --token (or ROBITA_API_TOKEN) are required.", file=sys.stderr)
-        return 2
-
-    payload = json.dumps({
-        "zipBase64": base64.b64encode(zip_path.read_bytes()).decode("ascii"),
-        "visibility": args.visibility,
-        "notes": args.notes or "",
-    }).encode("utf-8")
-
-    req = urllib.request.Request(
-        f"{server}/api/v1/me/markt/submissions",
-        data=payload,
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {token}",
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            sub = data.get("submission") or {}
-            print(f"Published {sub.get('appId')} (visibility={sub.get('visibility')}, state={sub.get('state')})")
-            return 0
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        print(f"Publish rejected (HTTP {exc.code}): {body}", file=sys.stderr)
-        return 1
-    except Exception as exc:  # noqa: BLE001
-        print(f"Publish failed: {exc}", file=sys.stderr)
-        return 1
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="robita-plugin", description="Robita Plugin SDK CLI (Agent Plugins 1.1.0)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -365,14 +314,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_pack.add_argument("path", nargs="?", default=".")
     p_pack.add_argument("-o", "--output", help="Output ZIP path")
     p_pack.set_defaults(func=cmd_pack)
-
-    p_pub = sub.add_parser("publish", help="Upload a plugin directory or ZIP to Robita My Markt")
-    p_pub.add_argument("source", nargs="?", default=".")
-    p_pub.add_argument("--server", help="Robita Core base URL (e.g. https://chat.robita.tech)")
-    p_pub.add_argument("--token", help="Robita Bearer token or API key")
-    p_pub.add_argument("--visibility", choices=["private", "org", "public-lab"], default="private")
-    p_pub.add_argument("--notes", default="")
-    p_pub.set_defaults(func=cmd_publish)
 
     return parser
 

@@ -19,6 +19,8 @@ Cases 1 and 2 read mail, so you need a Robita mailbox (**RMail**). Automations u
 6. Press **Save automation**, then **Run now** under **My Recipes**. Nothing starts by itself yet.
 7. Happy with the result? Switch it on.
 
+The automation reads up to 50 of the newest mails in your inbox and uses only those you have **not opened** yet. Leave the status mails unread until the report is there.
+
 ## Case 2: urgent customer mails reach you at once
 
 1. Import the skill `mail-triage` and write your own response times into `references/levels.md`.
