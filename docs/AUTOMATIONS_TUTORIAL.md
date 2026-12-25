@@ -19,7 +19,7 @@ Cases 1 and 2 read mail, so you need a Robita mailbox (**RMail**). Automations u
 6. Press **Save automation**, then **Run now** under **My Recipes**. Nothing starts by itself yet.
 7. Happy with the result? Switch it on.
 
-The automation reads up to 50 of the newest mails in your inbox and uses only those you have **not opened** yet. Leave the status mails unread until the report is there.
+The automation reads the 50 newest mails in your inbox, also those you have already opened, and sees how each one begins (the first 1,000 characters). Ask your team to put the news at the top.
 
 ## Case 2: urgent customer mails reach you at once
 
