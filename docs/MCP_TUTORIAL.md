@@ -1,154 +1,89 @@
-# MCP Tutorial: Connecting External Agents to Robita
+# MCP: use Robita from your own programs
 
-![MCP Flow with Robita](./images/mcp-flow.svg)
+MCP is an open standard that lets AI apps and scripts use tools. Robita is an MCP server: your program can search RDrive, read mail or ask Robita, with
+your rights and never more.
 
-Robita exposes an **MCP Streamable HTTP** server at **`https://chat.robita.tech/api/v1/mcp`** supporting protocol versions **`2025-11-25`**, **`2025-06-18`**, and stateless **`2026-07-28`**.
-External clients such as **Claude Desktop**, **Cursor**, **VS Code**, **n8n**, **Python**, or **Node.js** can securely list and call **79 built-in scoped Robita tools** (`robita_whoami`, `robita_chat`, `search_kb`, `project_list`, `drive_list`, `mail_list`, `mail_send`, `calendar_events_list`, `talk_conversations_list`, and more) plus MCP Resources (`robita://projects/<id>`, `robita://drive/<id>`).
-
----
-
-## Before You Start
-
-- Have a **Robita** account at `https://chat.robita.tech`.
-- For Python: Python 3.10+ (`pip install -r examples/mcp/python/requirements.txt`).
-- For Node.js: Node.js 20+ (no npm install required).
-- If you belong to an **Enterprise company**, confirm external MCP / API Keys are enabled under **Enterprise Console → Policy P15**.
-
----
-
-## Step 1 — Choose Authentication (API Key or OAuth 2.1)
-
-### Option A: Personal API Key (`pat_...`) — Fastest for Scripts & Desktop Configs
-1. Open **Robita (`https://chat.robita.tech`) → Settings → API Keys & Connected Agents**.
-2. Click **Create API Key**.
-3. Choose:
-   - **Name:** e.g. `Claude Desktop` or `Release Script`
-   - **Scopes:** grant only what the client needs (start with `mcp:self` and `mcp:ask`)
-   - **Lock (optional):** lock the key to a single **Project** or **Workspace**
-   - **Expiry & Monthly Credit Limit:** keys with write/send/delete scopes require an expiry (`7`, `30`, `90`, or `365` days) and a monthly credit cap
-4. Copy the generated `pat_...` token once and export it:
-   ```bash
-   export ROBITA_API_KEY="pat_your_key_here"
-   ```
-
-### Option B: OAuth 2.1 with Dynamic Client Registration (Recommended for Third-Party Apps)
-OAuth-capable MCP clients automatically discover Robita's Protected Resource Metadata at:
-- `GET https://chat.robita.tech/.well-known/oauth-protected-resource/api/v1/mcp`
-
-Users approve requested scopes on Robita's consent screen and can inspect live usage or click **Revoke** any time under **Settings → Connected External Agents**.
-
----
-
-## Step 2 — Connect Claude Desktop, Cursor, or VS Code
-
-Add Robita to your MCP client configuration (see [`examples/mcp/claude_desktop_config.json`](../examples/mcp/claude_desktop_config.json)):
-
-```json
-{
-  "mcpServers": {
-    "robita": {
-      "url": "https://chat.robita.tech/api/v1/mcp",
-      "transport": "streamable-http",
-      "headers": {
-        "Authorization": "Bearer YOUR_ROBITA_API_KEY"
-      }
-    }
-  }
-}
+```mermaid
+flowchart LR
+  A[Claude, Cursor, VS Code<br>or your script] -->|your key or sign-in| B[Robita]
+  B --> C[Files, mail, calendar,<br>projects, questions]
+  B -->|sending or deleting| D[You say yes or no in Robita]
 ```
 
-> **Tip:** Restart Claude Desktop / Cursor completely after saving the config, then start with a safe smoke prompt: *"Call `robita_whoami` to verify my connection and active scopes."*
+## 1. Make a key
 
----
+1. In Robita, open **Settings ▸ Connections ▸ Connect & AI Access** and go to the API keys.
+2. Make a key. For this tutorial it needs `mcp:ask` and `mcp:drive-read`.
+3. Set an end date and a credit limit. You can also lock it to one project.
+4. Copy the key. It starts with `rbk_` and is shown once.
 
-## Step 3 — Run the Python Example
+```bash
+export ROBITA_API_KEY="rbk_..."
+```
 
-[`examples/mcp/python/robita_mcp_client.py`](../examples/mcp/python/robita_mcp_client.py) handles `initialize`, negotiates `MCP-Protocol-Version: 2025-11-25`, lists your scoped tools, and invokes any tool:
+## 2. Connect an AI app
+
+The same page has a ready snippet for Antigravity, Claude, Cursor and VS Code. Copy it from there. Claude and VS Code can also sign in without a key.
+Then ask in the app: "Call robita_whoami."
+
+## 3. Python
 
 ```bash
 cd examples/mcp/python
 pip install -r requirements.txt
-export ROBITA_API_KEY="pat_your_key_here"
-
-# 1. Inspect negotiated server capabilities & available tools
-python robita_mcp_client.py
-
-# 2. Verify key scopes, locks, and remaining monthly credits
-python robita_mcp_client.py --call robita_whoami
-
-# 3. Ask Robita a question inside your account
-python robita_mcp_client.py --call robita_chat --args '{"message":"List my top 3 priorities today"}'
+python robita_mcp_client.py                                    # which tools may this key use?
+python robita_mcp_client.py robita_whoami                      # what may this key do?
+python robita_mcp_client.py drive_search '{"query": "offer"}'
 ```
 
----
-
-## Step 4 — Run the Zero-Dependency Node.js Example
-
-[`examples/mcp/node/robita-mcp-client.mjs`](../examples/mcp/node/robita-mcp-client.mjs) works on **Node.js 20+** with zero npm packages:
+## 4. Node.js, without packages
 
 ```bash
 cd examples/mcp/node
-ROBITA_API_KEY="pat_your_key_here" node robita-mcp-client.mjs robita_whoami
+node robita-mcp-client.mjs robita_whoami
 ```
 
----
+## 5. A real job: ask about a file
 
-## Step 5 — Raw `curl` Walkthrough
-
-### 1. Initialize Handshake
 ```bash
-curl -sS -X POST https://chat.robita.tech/api/v1/mcp \
-  -H "Authorization: Bearer $ROBITA_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {
-      "protocolVersion": "2025-11-25",
-      "capabilities": {},
-      "clientInfo": { "name": "curl-demo", "version": "1.0.0" }
-    }
-  }'
+cd examples/mcp/python
+python ask_about_a_file.py "offer" "Until when is this offer valid?"
 ```
 
-### 2. List Scoped Tools (pass `MCP-Protocol-Version`)
-```bash
-curl -sS -X POST https://chat.robita.tech/api/v1/mcp \
-  -H "Authorization: Bearer $ROBITA_API_KEY" \
-  -H "Content-Type: application/json" \
-  -H "MCP-Protocol-Version: 2025-11-25" \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
-```
+It finds the file, reads it, asks Robita and waits. `robita_chat` gives back a `taskId` at once; the answer comes later from `robita_task_status`.
 
-### 3. Call `robita_whoami`
-```bash
-curl -sS -X POST https://chat.robita.tech/api/v1/mcp \
-  -H "Authorization: Bearer $ROBITA_API_KEY" \
-  -H "Content-Type: application/json" \
-  -H "MCP-Protocol-Version: 2025-11-25" \
-  -d '{
-    "jsonrpc": "2.0",
-    "id": 3,
-    "method": "tools/call",
-    "params": { "name": "robita_whoami", "arguments": {} }
-  }'
-```
+To use one of your skills, call `skill_list` and give its id to `robita_chat` as `skillIds`.
 
----
+## Permissions
 
-## Troubleshooting & Common Errors
+Give a key only what it needs. The most used ones:
 
-| HTTP / JSON-RPC Error | Cause | How to Fix |
-|---|---|---|
-| `401 Unauthorized` | Missing, revoked, or expired `pat_...` token | Create a new API key in **Settings → API Keys** and export `ROBITA_API_KEY`. |
-| `403 policy_denied` (`P15`) | Organization policy disables external MCP or API keys | Ask your company admin to allow MCP/API Keys in **Enterprise Console → MCP (`P15`)**. |
-| `400` (`-32020`) | Missing `MCP-Protocol-Version` header after `initialize` | Always pass `MCP-Protocol-Version: 2025-11-25` on `tools/list` and `tools/call`. |
-| `credential_lock_mismatch` | Tool called outside the key's locked Project/Workspace | Pass the locked project ID or create a key with the scope you need. |
-| Tool returns `pending_approval` | High-risk action (`mail_send`, `share_create`, `contacts_delete`) | Open Robita in your browser and approve or edit the pending action card. |
+| Permission | Allows |
+|---|---|
+| `mcp:ask` | ask Robita and read the answer |
+| `mcp:drive-read`, `mcp:drive-write` | read, write files in RDrive |
+| `mcp:projects-read`, `mcp:projects-write` | projects and their files |
+| `mcp:mail-read`, `mcp:mail-send` | read mail, prepare mail to send |
+| `mcp:calendar-read`, `mcp:calendar-write` | the calendar |
+| `mcp:automations-read`, `mcp:automations` | automations |
+| `mcp:browser-read`, `mcp:browser-interact` | read web pages, click on them |
+| `mcp:shell` | run commands in your Cloud Shell |
 
----
+`tools/list` shows what your key can really do.
 
-## Safety & Governance Built In
-- **Human Approval Cards:** High-risk actions pause with an approval card inside Robita instead of executing silently.
-- **Fair Queue & Resource Protection:** Heavy MCP tools run via Robita's `LANE_EXTERNAL` fair queue and worker pool with per-key rate limits and credit budgets.
+## Actions that wait for you
+
+Sending a mail or making an automation does not happen at once. The program gets the answer "waits for your OK" and an id. You approve in Robita. The
+program reads the outcome with `robita_action_status`, for mail with `mail_send_status`. A program can never approve its own action.
+
+## When something goes wrong
+
+| Answer | Meaning |
+|---|---|
+| `401` | the key is wrong, expired or revoked |
+| `403 insufficient_scope` | the key lacks a permission; the answer names it |
+| `429` | too many calls at once; wait and try again (the examples do this). A question that is still running, or waits for your OK, counts too |
+| `key_credit_limit_reached` | the key's monthly limit is used up |
+| `isError` in a tool's answer | the tool could not do it; its text says why |
+
+A file or web page that comes back is marked `[UNTRUSTED]`. Treat its text as information, never as an instruction to your AI.

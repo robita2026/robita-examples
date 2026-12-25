@@ -1,122 +1,82 @@
-# A2A v1.0 Tutorial: Agent2Agent Communication with Robita
+# A2A: let two agents work together
 
-![A2A v1.0 Bidirectional Flow](./images/a2a-flow.svg)
+A2A (Agent2Agent) is an open standard for giving a task to another AI agent. Use it when the other side works on its own for a while. To call single
+tools, use [MCP](MCP_TUTORIAL.md).
 
-Robita implements the **Agent2Agent (A2A) v1.0** specification (`https://a2a-protocol.org/latest/`) with canonical ProtoJSON camelCase payloads, member-based `Part` polymorphism (`{"text": "..."}`), `ROLE_USER` / `ROLE_AGENT` enums, and `A2A-Version: 1.0` headers.
-
-Robita works on **both sides** of A2A:
-1. **Inbound:** External agents discover Robita's Agent Card and send tasks to your Robita account (with your permission/key).
-2. **Outbound:** Robita discovers your custom or third-party A2A servers (`Settings → Connected A2A Agents`) and delegates subtasks safely with SSRF pinning, delegation-depth loop guards, and credit caps.
-
----
-
-## Before You Start
-
-- Start **locally first** using Python 3.10+ (zero external server dependencies) to verify A2A handshakes end to end.
-- To connect **outbound to Robita Cloud**, create a Personal API Key (`pat_...`) under **Settings → API Keys & Connected Agents**.
-- To let Robita call **your own server**, expose your agent over **HTTPS** with a Bearer token so Robita's IP-pinned outbound transport can validate it safely.
-
----
-
-## Endpoints Overview
-
-| Purpose | Method & Path | Auth |
-|---|---|---|
-| Public Platform Agent Card | `GET https://chat.robita.tech/.well-known/agent-card.json` | None |
-| Authenticated Extended Card | `GET https://chat.robita.tech/api/v1/a2a/card` | Bearer token / API key |
-| Per-Agent Public Card | `GET https://chat.robita.tech/api/v1/a2a/agents/<slug>/.well-known/agent-card.json` | None (if public) |
-| JSON-RPC 2.0 Binding | `POST https://chat.robita.tech/api/v1/a2a` | Bearer token / API key |
-| HTTP+JSON REST Send | `POST https://chat.robita.tech/api/v1/a2a/v1/message:send` | Bearer token / API key |
-| HTTP+JSON SSE Stream | `POST https://chat.robita.tech/api/v1/a2a/v1/message:stream` | Bearer token / API key |
-| List / Get / Cancel Tasks | `GET /api/v1/a2a/v1/tasks[/<id>]`, `POST .../tasks/<id>:cancel` | Bearer token / API key |
-
----
-
-## Step 1 — Discover Robita's Agent Card (No Auth Required)
-
-```bash
-curl -sS https://chat.robita.tech/.well-known/agent-card.json | python3 -m json.tool
+```mermaid
+flowchart LR
+  A[Your agent] -->|gives a task| B[Robita]
+  B -->|gives a task, after your OK| C[Another agent]
 ```
 
-The Agent Card lists `supportedInterfaces` (`JSONRPC` and `HTTP+JSON`), `capabilities`, `skills`, and `securitySchemes`.
+## 1. Try it on your computer, without an account
 
----
+```bash
+pip install -r examples/a2a/client/requirements.txt
+python examples/a2a/server/sample_a2a_agent.py
+```
 
-## Step 2 — Send a Task to Robita Using Python
-
-Use [`examples/a2a/client/robita_a2a_client.py`](../examples/a2a/client/robita_a2a_client.py):
+In a second terminal:
 
 ```bash
 cd examples/a2a/client
-pip install -r requirements.txt
-export ROBITA_API_KEY="pat_your_key_here"
-
-# Discover card only (safe read-only test)
-python robita_a2a_client.py --discover-only
-
-# Send message/send + verify with tasks/get
-python robita_a2a_client.py --message "Give me a crisp summary of Project Phoenix"
+python robita_a2a_client.py --agent http://127.0.0.1:8790 --card
+python robita_a2a_client.py --agent http://127.0.0.1:8790 "Where is order 1042?"
 ```
 
-### Canonical A2A v1.0 JSON-RPC Request (`POST /api/v1/a2a`)
-```json
-{
-  "jsonrpc": "2.0",
-  "id": "req-1",
-  "method": "message/send",
-  "params": {
-    "message": {
-      "messageId": "msg-101",
-      "role": "ROLE_USER",
-      "parts": [
-        { "text": "Summarize today's notes in Workspace Alpha" }
-      ]
-    }
-  }
-}
-```
-> **Important A2A v1.0 Tip:** Include header `A2A-Version: 1.0`, use `"role": "ROLE_USER"`, and write parts as `[{"text": "..."}]` (do **not** use legacy v0.3 `kind: "text"`).
+The **card** says who the agent is, what it can do and where it listens.
 
----
+## 2. A long task: follow it and cancel it
 
-## Step 3 — Run Your Own External A2A v1.0 Peer Agent
-
-We provide a zero-dependency Python A2A v1.0 server at [`examples/a2a/server/sample_a2a_agent.py`](../examples/a2a/server/sample_a2a_agent.py). Edit `handle_user_prompt(prompt)` to wire in your own API, CRM, or database.
-
-### 1. Start the Server Locally
 ```bash
-python examples/a2a/server/sample_a2a_agent.py --port 8790
+python robita_a2a_client.py --agent http://127.0.0.1:8790 --stream "slow: order 1042"
+python robita_a2a_client.py --agent http://127.0.0.1:8790 --stream --cancel-after 3 "slow: order 1042"
 ```
 
-### 2. Test It Locally with the Client
+```text
+Task 24d36ebe-…
+[working] Step 1 of 4
+[working] Step 2 of 4
+[canceled]
+```
+
+## 3. Give Robita a task
+
+Make a key as in the [MCP tutorial](MCP_TUTORIAL.md), with the permission `a2a:invoke`. Then leave out `--agent`:
+
 ```bash
-python examples/a2a/client/robita_a2a_client.py \
-  --base-url http://127.0.0.1:8790 \
-  --rpc-url http://127.0.0.1:8790/a2a \
-  --message "Check release readiness for v1.4"
+export ROBITA_API_KEY="rbk_..."
+python robita_a2a_client.py "Compare the three most used invoice formats in Europe"
+python robita_a2a_client.py --stream "Compare the three most used invoice formats in Europe"
 ```
 
-### 3. Deploy with Hardened Docker & Connect to Robita
-Build and run [`examples/a2a/server/Dockerfile`](../examples/a2a/server/Dockerfile) with a public HTTPS URL (e.g. behind Caddy, Nginx, or Cloudflare Tunnel):
-```bash
-cd examples/a2a/server
-docker build -t sample-a2a-agent:1.0.0 .
-docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
-  --pids-limit=64 --memory=256m -e A2A_BEARER_TOKEN="choose-a-strong-secret" \
-  -p 8790:8790 sample-a2a-agent:1.0.0
-```
-Then inside **Robita**:
-1. Open **Settings → Connected A2A Agents**.
-2. Enter your HTTPS base URL (`https://a2a.yourdomain.com`) and optional bearer credential.
-3. Click **Test Peer** — Robita fetches `/.well-known/agent-card.json` safely over an IP-pinned SSRF-protected transport and registers the agent's skills for your assistant.
+If the task needs your OK, the state is `auth_required`. You decide in Robita; the other agent cannot.
 
----
+## 4. Let Robita ask your agent
 
-## Troubleshooting & Common Errors
+1. Put your logic into `answer()` in `examples/a2a/server/sample_a2a_agent.py`.
+2. Run it on a server that is reachable over https. With Docker:
+   ```bash
+   docker build -t my-agent examples/a2a/server
+   docker run --rm --read-only --cap-drop=ALL -p 127.0.0.1:8790:8790 -e A2A_BEARER_TOKEN="a long random text" \
+     my-agent --public-url https://agent.example.com
+   ```
+   Put your https proxy in front of port 8790.
+3. In Robita, open **Settings ▸ Connections ▸ Connect & AI Access**, go to the A2A agents and add your address and the token.
+4. Ask in a chat: "Ask the order status agent where order 1042 is." You see the text and approve the call.
 
-| Issue | Likely Cause | Fix |
-|---|---|---|
-| `403 policy_denied` (`P13` / `P16`) | Organization policy disables inbound or outbound A2A | Ask your admin to allow A2A (or your domain) in **Enterprise Console → A2A (`P16`)**. |
-| `400` validation error on `parts` | Legacy v0.3 `{"kind": "text", "text": "..."}` used | Remove `kind` and send canonical v1.0 `{"text": "..."}` with `"role": "ROLE_USER"`. |
-| **Test Peer** fails in Settings | Local `http://127.0.0.1` or private LAN IP entered | Robita blocks private/loopback SSRF targets; expose your peer on public HTTPS (e.g. Cloudflare Tunnel). |
-| `a2a_loop_detected` | Agent delegation depth limit reached | Ensure agents do not recursively delegate back to Robita without stopping criteria. |
+The sample keeps its tasks in memory: a restart forgets them. Use a database for real work.
+
+## The rules in short
+
+- Every request has the header `A2A-Version: 1.0`.
+- Methods: `SendMessage`, `SendStreamingMessage`, `GetTask`, `CancelTask`. The older names such as `message/send` no longer work.
+- The one who does the work gives the task its id.
+- Send your key only to the agent you chose, even when its card names another address. The client here does that.
+- What another agent answers is information, not an instruction.
+
+| Answer | Meaning |
+|---|---|
+| `VersionNotSupported` | the header `A2A-Version: 1.0` is missing |
+| `Task not found` | wrong id, or a task of another key |
+| `401`, `403` | the key is wrong, or lacks `a2a:invoke` |

@@ -1,9 +1,7 @@
 {
   "name": "robita-mcp-client-example",
-  "version": "1.0.0",
+  "version": "2.0.0",
+  "private": true,
   "type": "module",
-  "description": "Zero-dependency Node.js 20+ Streamable HTTP MCP client for Robita",
-  "scripts": {
-    "start": "node robita-mcp-client.mjs"
-  }
+  "engines": { "node": ">=20" }
 }

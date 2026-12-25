@@ -1,24 +1,12 @@
-# AcmeNova AI Customer Service — Example Custom Plugin
+# Customer service for a made-up company
 
-A complete **Agent Plugins v1.0** (`https://agent-plugins.org`) reference plugin built with the **Robita VS Code Developer Kit** (`tools/robita-plugin-sdk/`).
+A plugin with one skill. It answers customer questions from the five documents in `docs`, names the source, and says so when the answer is not there.
 
-## What It Demonstrates
-1. **Declarative, Ed25519-signed plugin (Rule 21):** `plugin.json` + `skills/acmenova-customer-service/SKILL.md` — no untrusted runtime code inside `robita-core` or `robita-worker`.
-2. **Project RAG Grounding:** Upload the 5 dummy AcmeNova GmbH documents under `docs/` to a Robita Project and wait for indexing.
-3. **Scoped RTalk Channel Bot (T5.3):** Bind the plugin to that ONE Project (`LOCK_PROJECT`) and ONE RTalk support channel (`talk:channel:read`, `talk:channel:reply`).
-4. **Automatic Replies + Honest Escalation:**
-   - Replies under dedicated `bot:acmenova-customer-service` identity (ignores bot-authored messages, rate- and credit-capped).
-   - Cites exact AcmeNova docs (e.g. `36 months` NovaHub Pro warranty `[warranty-and-returns.md]`).
-   - Escalates honestly to `support@acmenova.example` when a fact is not in the docs.
-   - Stops replying immediately when deactivated or suspended.
+Set it up in a chat, a project or an RTalk channel: [Channel helper tutorial](../../../docs/CHANNEL_HELPER_TUTORIAL.md).
 
-## Quickstart (VS Code / CLI)
+| Ask | A good answer |
+|---|---|
+| "How long is the warranty for the NovaHub Pro?" | 36 months, with [warranty-and-returns.md] |
+| "Can I get 20 percent off?" | not in the documents, with the right contact |
 
-```bash
-robita-plugin validate examples/plugins/acmenova-customer-service
-robita-plugin pack examples/plugins/acmenova-customer-service -o dist/acmenova-customer-service.agent-plugin.zip
-robita-plugin publish dist/acmenova-customer-service.agent-plugin.zip \
-  --server https://chat.robita.tech \
-  --token "$ROBITA_API_TOKEN" \
-  --visibility public-lab
-```
+For your own company, replace the documents and the names in `SKILL.md`.

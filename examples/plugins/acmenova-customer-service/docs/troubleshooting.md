@@ -9,7 +9,7 @@
 ## Factory Recovery Reset (`AN-HUB-300`)
 1. Power on the gateway and wait 10 seconds.
 2. Hold the recessed **RST** pinhole button for **12 seconds** until all LEDs flash white twice.
-3. Release **RST**; the gateway boots into recovery mode (`192.168.100.1`) for 15 minutes so you can re-apply a signed firmware `.bin`.
+3. Release **RST**; the gateway boots into recovery mode (address `192.0.2.1`) for 15 minutes so you can re-apply a signed firmware `.bin`.
 
 ## NovaSense Air (`AN-SNS-110`) CO₂ Calibration
 - Sensors run Automatic Baseline Calibration (ABC) every 7 days assuming fresh outdoor air (~400 ppm) at least once per week.

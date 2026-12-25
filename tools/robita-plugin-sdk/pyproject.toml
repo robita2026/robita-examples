@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "robita-plugin-sdk"
-version = "1.0.0"
-description = "VS Code Developer Kit & CLI for building, validating, packing, and publishing Agent Plugins v1.0 for Robita Markt"
+version = "1.1.0"
+description = "VS Code Developer Kit & CLI for building, validating, packing, and publishing Agent Plugins 1.1.0 for Robita Markt"
 readme = "../../docs/PLUGIN_DEVELOPMENT.md"
 requires-python = ">=3.11"
 dependencies = []

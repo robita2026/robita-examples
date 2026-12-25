@@ -1,0 +1,45 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "mail-guard",
+  "version": "1.0.0",
+  "description": "Stops Robita from sending mail to addresses outside your company.",
+  "author": {
+    "name": "Your Name"
+  },
+  "license": "MIT",
+  "keywords": [
+    "mail-guard",
+    "robita",
+    "hooks"
+  ],
+  "extensions": {
+    "tech.robita": {
+      "title": "Mail guard",
+      "category": "productivity",
+      "text": {
+        "en": {
+          "tagline": "Mail only to your own company.",
+          "description": "Checks every mail before Robita sends it. A mail to an address outside your list is stopped, with the reason."
+        },
+        "de": {
+          "tagline": "E-Mails nur an die eigene Firma.",
+          "description": "Prüft jede E-Mail, bevor Robita sie sendet. Eine E-Mail an eine Adresse außerhalb Ihrer Liste wird mit Begründung gestoppt."
+        },
+        "fr": {
+          "tagline": "E-mails uniquement au sein de votre entreprise.",
+          "description": "Vérifie chaque e-mail avant que Robita l’envoie. Un e-mail vers une adresse hors de votre liste est arrêté, avec la raison."
+        },
+        "ar": {
+          "tagline": "البريد داخل شركتك فقط.",
+          "description": "يفحص كل رسالة قبل أن ترسلها Robita. تُوقف الرسالة الموجهة إلى عنوان خارج قائمتك مع ذكر السبب."
+        }
+      },
+      "permissions": {
+        "reads": [],
+        "writes": [],
+        "externalHosts": [],
+        "approvalRequired": false
+      }
+    }
+  }
+}

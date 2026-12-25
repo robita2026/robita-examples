@@ -2,11 +2,14 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Validate AcmeNova Plugin Bundle",
+      "name": "Validate Plugin Bundle",
       "type": "debugpy",
       "request": "launch",
       "module": "robita_plugin_sdk.cli",
-      "args": ["validate", "${workspaceFolder}"],
+      "args": [
+        "validate",
+        "${workspaceFolder}"
+      ],
       "console": "integratedTerminal"
     }
   ]

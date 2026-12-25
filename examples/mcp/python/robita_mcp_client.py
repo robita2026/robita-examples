@@ -1,170 +1,98 @@
-"""Runnable Robita MCP Streamable HTTP Client (Python).
+"""A small client for Robita's MCP server.
 
-=============================================================================
-QUICK START & TIPS
-=============================================================================
-1. Create a Personal API Key in Robita:
-   https://chat.robita.tech -> Settings -> API Keys & Connected Agents
-   Tip: Start with read-only scopes (e.g. `mcp:self`, `mcp:ask`) and optionally
-        lock the key to a single Project or Workspace.
-2. Install dependency once:
-   pip install -r requirements.txt
-3. Run:
-   export ROBITA_API_KEY="pat_your_key_here"
-   python robita_mcp_client.py                      # handshake + list tools
-   python robita_mcp_client.py --call robita_whoami # inspect key scopes/limits
-   python robita_mcp_client.py --call robita_chat --args '{"message":"Hi Robita"}'
-=============================================================================
+    export ROBITA_API_KEY="rbk_..."
+    python robita_mcp_client.py                                   which tools may this key use?
+    python robita_mcp_client.py robita_whoami                     call one tool
+    python robita_mcp_client.py drive_search '{"query": "offer"}'  call a tool with arguments
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import sys
+import time
 from typing import Any
 
 import httpx
 
-DEFAULT_MCP_URL = "https://chat.robita.tech/api/v1/mcp"
-DEFAULT_PROTOCOL_VERSION = "2025-11-25"
+URL = "https://chat.robita.tech/api/v1/mcp"
+VERSION = "2026-07-28"
 
 
-class RobitaMcpClient:
-    """Stateless Streamable HTTP MCP client for Robita (`POST /api/v1/mcp`).
+class RobitaMcp:
+    def __init__(self, key: str, url: str = URL) -> None:
+        self.url, self.count = url, 0
+        self.http = httpx.Client(timeout=120, headers={
+            "Authorization": f"Bearer {key}", "MCP-Protocol-Version": VERSION,
+            "Accept": "application/json, text/event-stream"})
 
-    Note: Robita does not use `Mcp-Session-Id` headers; each JSON-RPC POST
-    carries your Bearer token and (after `initialize`) `MCP-Protocol-Version`.
-    """
-
-    def __init__(self, *, url: str, api_key: str, timeout: float = 30.0) -> None:
-        self.url = url.rstrip("/")
-        self.api_key = api_key
-        self.protocol_version = DEFAULT_PROTOCOL_VERSION
-        self._next_request_id = 0
-        self._http = httpx.Client(timeout=timeout)
-
-    def close(self) -> None:
-        """Close the underlying HTTP connection pool."""
-        self._http.close()
-
-    def __enter__(self) -> RobitaMcpClient:
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        self.close()
-
-    def _rpc(
-        self,
-        method: str,
-        params: dict[str, Any] | None = None,
-        *,
-        include_version_header: bool = True,
-    ) -> dict[str, Any]:
-        """Send one JSON-RPC 2.0 request to Robita's MCP endpoint."""
-        self._next_request_id += 1
-
-        # All requests require Bearer authentication (Personal API Key or OAuth 2.1 token).
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        }
-        # Requests after `initialize` MUST pass the negotiated MCP-Protocol-Version header.
-        if include_version_header:
-            headers["MCP-Protocol-Version"] = self.protocol_version
-
-        payload: dict[str, Any] = {
-            "jsonrpc": "2.0",
-            "id": self._next_request_id,
-            "method": method,
-            "params": params or {},
-        }
-
-        response = self._http.post(self.url, headers=headers, json=payload)
-
-        # Provide friendly hints for the most common HTTP configuration mistakes.
+    def request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        """One request. There is no session and no handshake: each request stands alone."""
+        self.count += 1
+        params = {**(params or {}), "_meta": {
+            "io.modelcontextprotocol/protocolVersion": VERSION,
+            "io.modelcontextprotocol/clientCapabilities": {}}}
+        headers = {"Mcp-Method": method}
+        if method == "tools/call":
+            headers["Mcp-Name"] = params["name"]
+        payload = {"jsonrpc": "2.0", "id": self.count, "method": method, "params": params}
+        for attempt in range(6):
+            response = self.http.post(self.url, headers=headers, json=payload)
+            if response.status_code != 429:  # 429: too many calls at once, nothing was done
+                break
+            wait = response.headers.get("Retry-After", "")
+            time.sleep(min(int(wait) if wait.isdigit() else 2 ** attempt, 30))
         if response.status_code == 401:
-            raise RuntimeError(
-                "401 Unauthorized: Check that ROBITA_API_KEY starts with 'pat_' "
-                "and has not expired or been revoked."
-            )
-        if response.status_code == 403:
-            raise RuntimeError(
-                f"403 Forbidden: Either a tool scope is missing or Enterprise Policy P15 "
-                f"disables external MCP for your organization. Server response: {response.text}"
-            )
-        response.raise_for_status()
+            raise RuntimeError("The key is wrong, expired or revoked. Make a new one in Robita.")
+        try:
+            body = response.json()
+        except ValueError:
+            raise RuntimeError(f"HTTP {response.status_code}: {response.text[:300]}") from None
+        if "result" not in body:
+            raise RuntimeError(f"HTTP {response.status_code}: {body.get('error') or body}")
+        return body["result"]
 
-        body = response.json()
-        if body.get("error") is not None:
-            raise RuntimeError(f"MCP JSON-RPC error: {body['error']}")
-        return body.get("result", {})
+    def tools(self) -> list[dict[str, Any]]:
+        tools, cursor = [], None
+        while True:
+            page = self.request("tools/list", {"cursor": cursor} if cursor else {})
+            tools += page["tools"]
+            cursor = page.get("nextCursor")
+            if not cursor:
+                return tools
 
-    def initialize(self) -> dict[str, Any]:
-        """Step 1: Negotiate protocol version and read Robita server capabilities."""
-        result = self._rpc(
-            "initialize",
-            {
-                "protocolVersion": self.protocol_version,
-                "capabilities": {},
-                "clientInfo": {"name": "robita-examples-python", "version": "1.0.0"},
-            },
-            include_version_header=False,
-        )
-        negotiated = result.get("protocolVersion")
-        if isinstance(negotiated, str) and negotiated:
-            self.protocol_version = negotiated
+    def call(self, name: str, /, **arguments: Any) -> dict[str, Any]:
+        """Call a tool. A tool that could not do its work raises an error with its own words."""
+        result = self.request("tools/call", {"name": name, "arguments": arguments})
+        if result.get("isError"):
+            raise RuntimeError(text_of(result) or "The tool failed.")
         return result
 
-    def list_tools(self) -> list[dict[str, Any]]:
-        """Step 2: List only the tools unlocked by this key's scopes and locks."""
-        return list(self._rpc("tools/list").get("tools", []))
 
-    def list_resources(self) -> list[dict[str, Any]]:
-        """Optional: List MCP resources (e.g. `robita://projects/<id>`)."""
-        return list(self._rpc("resources/list").get("resources", []))
+def text_of(result: dict[str, Any]) -> str:
+    return "\n".join(part["text"] for part in result.get("content", []) if part.get("type") == "text")
 
-    def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Step 3: Execute a permitted Robita tool by name with JSON arguments."""
-        return self._rpc("tools/call", {"name": name, "arguments": arguments or {}})
+
+def connect() -> RobitaMcp:
+    key = os.environ.get("ROBITA_API_KEY", "")
+    if not key:
+        raise RuntimeError("Set ROBITA_API_KEY first. See docs/MCP_TUTORIAL.md.")
+    return RobitaMcp(key, os.environ.get("ROBITA_MCP_URL", URL))
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Connect to Robita via MCP Streamable HTTP")
-    parser.add_argument("--url", default=os.environ.get("ROBITA_MCP_URL", DEFAULT_MCP_URL))
-    parser.add_argument("--api-key", default=os.environ.get("ROBITA_API_KEY", ""))
-    parser.add_argument("--call", help="Optional tool name to call (e.g. robita_whoami)")
-    parser.add_argument("--args", default="{}", help="JSON object of arguments for --call")
-    args = parser.parse_args()
-
-    if not args.api_key:
-        print(
-            "Tip: Set ROBITA_API_KEY first:\n"
-            "  export ROBITA_API_KEY='pat_your_key_here'\n"
-            "  python robita_mcp_client.py --call robita_whoami",
-            file=sys.stderr,
-        )
+    try:
+        robita = connect()
+        if len(sys.argv) == 1:
+            for tool in robita.tools():
+                print(f"{tool['name']:32} {tool.get('title') or ''}")
+        else:
+            result = robita.call(sys.argv[1], **json.loads(sys.argv[2] if len(sys.argv) > 2 else "{}"))
+            print(json.dumps(result.get("structuredContent") or text_of(result), indent=2, ensure_ascii=False))
+    except (httpx.HTTPError, RuntimeError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
         return 1
-
-    with RobitaMcpClient(url=args.url, api_key=args.api_key) as client:
-        init = client.initialize()
-        print("Connected to Robita MCP:", json.dumps(init.get("serverInfo", {}), indent=2))
-        print(f"Negotiated protocolVersion: {client.protocol_version}")
-
-        tools = client.list_tools()
-        print(f"\nAvailable tools ({len(tools)}):")
-        for tool in tools:
-            summary = tool.get("title") or tool.get("description", "")[:80]
-            print(f"  - {tool.get('name')}: {summary}")
-
-        if args.call:
-            tool_args = json.loads(args.args)
-            print(f"\nCalling {args.call}({tool_args})...")
-            result = client.call_tool(args.call, tool_args)
-            print(json.dumps(result, indent=2))
-
     return 0
 
 

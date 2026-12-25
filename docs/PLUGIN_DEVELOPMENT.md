@@ -1,138 +1,90 @@
-# Robita Custom Plugin Development Guide (VS Code Kit & Rule 21)
+# Plugins: share skills, tools and rules
 
-![Robita Custom Plugin Security Model](./images/plugin-security-model.svg)
+A plugin is a folder in the open format [Agent Plugins 1.1.0](https://agent-plugins.org/specification). You upload it as a ZIP in the Robita Markt.
 
-Build, validate, pack, and publish **Agent Plugins v1.0** (`https://agent-plugins.org`) for **Robita Markt** and **Robita.Tech Lab** directly from VS Code.
-
-> Source repository: [`https://github.com/robita2026/robita-examples`](https://github.com/robita2026/robita-examples)
-
----
-
-## 1. Security Model (Golden Rule 21)
-
-Robita strictly separates **declarative plugins** from **custom executable code**:
-
-| Plugin Type | Where It Runs | Verification & Trust |
+| Part | Use it to | Example |
 |---|---|---|
-| **Declarative Plugin** (`plugin.json` + `skills/*/SKILL.md` + RTalk bot triggers + optional sealed HTML UI) | Hosted and executed inside Robita Markt | Verified by `package_verifier.py` (strict `./` paths, zero symlinks, ClamAV, sealed `connect-src 'none'` HTML CSP, permission diff) and **Ed25519-signed** before activation. |
-| **Custom Code Plugin** (Remote MCP / A2A server) | Runs as a **hardened non-root Docker container** on **your own host** or a physically isolated Plugin Runner — **never** inside `robita-core`, `robita-worker`, or `robita-net` | `mcp.json` must use HTTPS `streamable-http` (local `stdio` is rejected). Endpoints are SSRF-checked against private/loopback/metadata IPs. |
+| `skills/` | give Robita a way of working | [acmenova-customer-service](../examples/plugins/acmenova-customer-service) |
+| `hooks.json` | check each action before it happens | [mail-guard](../examples/plugins/mail-guard) |
+| `mcp.json` | connect your own tool server | [mcp-docker-starter](../examples/plugins/mcp-docker-starter) |
 
----
+Only want one skill for yourself? You do not need a plugin, see [Skills](SKILLS_TUTORIAL.md).
 
-## 2. Quickstart with the VS Code Developer Kit
-
-Install the local CLI from `tools/robita-plugin-sdk/`:
+## 1. Make one
 
 ```bash
 pip install -e tools/robita-plugin-sdk
+robita-plugin init my-helper                           # one skill
+robita-plugin init my-guard --template hooks           # with a hook
+robita-plugin init my-tools --template mcp-docker      # with a tool server
 ```
 
-Scaffold a new plugin:
-
-```bash
-# Declarative skill plugin
-robita-plugin init my-helper --template declarative
-
-# Scoped RTalk channel bot bound to a Project's RAG
-robita-plugin init acmenova-customer-service --template rtalk-bot
-
-# Sealed HTML UI plugin (connect-src 'none')
-robita-plugin init my-dashboard --template html-ui
-
-# Remote MCP server with hardened non-root Dockerfile
-robita-plugin init my-erp-connector --template mcp-docker
-```
-
-Open the generated folder in **VS Code**. Every scaffold includes:
-- `.vscode/tasks.json` — one-click **Validate**, **Pack ZIP**, **Build Hardened MCP Docker Image**, and **Publish to My Markt** tasks (`Ctrl+Shift+B` / `Tasks: Run Task`).
-- `.vscode/launch.json` — debugger profiles for local validation and remote MCP server debugging.
-
----
-
-## 3. Package Layout (`agent-plugins.org` v1.0)
+## 2. The folder
 
 ```text
-my-plugin/
-├── plugin.json                        # Agent Plugins v1.0 manifest + extensions["tech.robita"]
-├── mcp.json                           # Optional: remote HTTPS streamable-http MCP servers (no stdio)
-├── skills/
-│   └── my-skill/
-│       └── SKILL.md                   # YAML frontmatter + Markdown instructions
-└── tech.robita/
-    └── ui/
-        └── index.html                 # Optional: self-contained HTML UI (connect-src 'none')
+my-helper/
+├── plugin.json              name, version, texts for the store, permissions
+├── skills/my-helper-skill/
+│   └── SKILL.md             plus references/, assets/ or scripts/
+├── hooks.json               optional
+└── mcp.json                 optional
 ```
 
-### Manifest (`plugin.json`)
+- Each JSON file names version 1.1.0 in `$schema`.
+- Under `extensions["tech.robita"]` in `plugin.json`: the store texts in English, German, French and Arabic, and the permissions people read before they install.
+- At most 200 files and 10 MB.
 
-- `$schema` must be `"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"`.
-- `extensions["tech.robita"]` holds 4-language storefront copy (`en`, `de`, `fr`, `ar` — plain text, no HTML), human-readable `permissions` (`reads`, `writes`, `externalHosts`, `approvalRequired`), and optional `rtalkBot` channel trigger metadata.
+## 3. A hook: stop an action before it happens
 
-### Sealed HTML UI Rules
+`mail-guard` stops mail to addresses outside your company. Robita runs the small program before each action and gives it the action as JSON:
 
-HTML/JS/CSS assets inside `tech.robita/ui/` are served with `connect-src 'none'` and statically verified before signing:
-- No external `<script src="https://...">`, `<link>`, `<iframe>`, or `<img>` URLs.
-- No `fetch()`, `XMLHttpRequest`, `WebSocket`, `EventSource`, or `navigator.sendBeacon()`.
-- No `window.parent`, `window.top`, `document.cookie`, `localStorage`, or `sessionStorage`.
-- SVGs must not contain `<script>` or inline `on*=` handlers.
+```json
+{"tool_name": "mail_send", "tool_input": {"to": ["lena@other.example"], "subject": "Offer"}}
+```
 
----
+The program prints nothing when it has no objection, or:
 
-## 4. Validate, Pack & Publish
+```json
+{"decision": "deny", "reason": "Mail guard: not on the list of allowed companies: lena@other.example."}
+```
+
+Try it without Robita:
 
 ```bash
-# 1. Local Rule 21 validation
-robita-plugin validate ./my-plugin
-
-# 2. Deterministic ZIP bundle (excludes .git, .vscode, docker/)
-robita-plugin pack ./my-plugin -o dist/my-plugin.agent-plugin.zip
-
-# 3. Upload to My Markt (private = auto-signed immediately for your account)
-robita-plugin publish ./my-plugin \
-  --server https://chat.robita.tech \
-  --token "$ROBITA_API_TOKEN" \
-  --visibility private
+echo '{"tool_name": "mail_send", "tool_input": {"to": ["lena@other.example"]}}' | python examples/plugins/mail-guard/hooks/mail_guard.py
 ```
 
-### Visibility & Review Lifecycle
+- A hook can say no. It can never say yes: Robita still asks where it always asks.
+- It has 10 seconds, no internet and no passwords.
+- **A hook that crashes counts as "no objection".** So catch errors and deny, as `mail_guard.py` does.
+- The moments: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`.
 
-1. **`private`** — automatically Ed25519-signed upon passing all verifier checks so you can test immediately.
-2. **`org`** — enters organization review; an Enterprise admin approves & signs at `/api/v1/org/markt/submissions`.
-3. **`public-lab`** — enters Robita platform security review; once approved & Ed25519-signed at `/api/v1/platform/admin/markt/submissions`, the listing appears in **Robita Markt** and on **`https://robita.tech/lab`** with its permissions summary and badge.
+## 4. Your own tool server
 
-You can also upload, inspect check reports, view signed version history, submit for Lab review, or withdraw directly in **Robita Markt → My Markt**.
-
----
-
-## 5. Running a Remote MCP Server (Hardened Docker)
-
-For custom backend code (`--template mcp-docker`), build and run the non-root container on your own infrastructure:
+`mcp-docker-starter` answers questions about stock. The server runs on **your** machine, not in Robita.
 
 ```bash
-docker build -f docker/Dockerfile -t my-mcp:1.0.0 docker/
-docker run --rm \
-  --read-only \
-  --cap-drop=ALL \
-  --security-opt=no-new-privileges:true \
-  --pids-limit=64 \
-  --memory=256m \
-  -p 8787:8787 \
-  my-mcp:1.0.0
+cd examples/plugins/mcp-docker-starter
+docker build -f docker/Dockerfile -t stock-levels docker/
+docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges:true -p 127.0.0.1:8787:8787 stock-levels
 ```
 
-Expose it behind TLS (`https://mcp.yourdomain.com/mcp`) and reference that public HTTPS URL in `mcp.json`.
+Put it behind https, write that address into `mcp.json`, and the same host into `externalHosts` in `plugin.json`. The file `mcp.json` is public: never put a
+key there. Each person enters their own key after the install. Servers of the kinds `stdio` and `sse` are skipped.
 
----
+## 5. Check, pack, upload
 
-## 6. Tips & Troubleshooting
+```bash
+robita-plugin validate ./my-helper
+robita-plugin pack ./my-helper -o my-helper.agent-plugin.zip
+```
 
-- **Always run `robita-plugin validate .` before packing or publishing.** It catches forbidden symlinks, invalid slugs, `stdio` servers in `mcp.json`, and HTML sandbox violations in seconds.
-- **Test in `private` visibility first:** Publishing with `--visibility private` runs the full server-side scanner and immediately signs your bundle with Ed25519 so only your account can install and test it before submitting to `org` or `public-lab`.
-- **Keep `.vscode/` and secrets out of ZIPs:** `robita-plugin pack` automatically excludes `.vscode/`, `docker/`, `.git/`, and `.env` so your ZIP stays small and clean.
+Then in the **Robita Markt**, tab **My Markt**: **Choose plugin ZIP**, choose the visibility, **Verify & upload**.
 
-| Verifier Error Code | Meaning | Fix |
+| Visibility | Who can install it | Who approves it |
 |---|---|---|
-| `stdio_not_allowed` | `mcp.json` uses `"type": "stdio"` | Replace with a remote `"type": "streamable-http"` `https://...` URL. |
-| `external_script_forbidden` | `<script src="https://...">` in `tech.robita/ui/` | Inline your JS/CSS inside your sealed HTML bundle (`connect-src 'none'`). |
-| `network_api_forbidden` | `fetch()`, `XMLHttpRequest`, or `WebSocket` in UI | Sealed HTML UIs cannot call the network directly; expose tools/data via plugin skills or remote MCP. |
-| `sandbox_escape_forbidden` | `localStorage`, `sessionStorage`, `document.cookie`, or `window.parent` | Remove frame/storage access from UI scripts. |
+| Private | you | nobody, it is ready at once |
+| Organization | your company | your company's admin |
+| Public Lab | everyone | Robita |
+
+For an update, raise `version` in `plugin.json` and upload again. People decide themselves when to update.

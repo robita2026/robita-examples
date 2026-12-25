@@ -2,23 +2,23 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Robita Plugin: Validate AcmeNova",
+      "label": "Robita Plugin: Validate",
       "type": "shell",
       "command": "robita-plugin validate .",
-      "group": { "kind": "test", "isDefault": true },
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
       "problemMatcher": []
     },
     {
-      "label": "Robita Plugin: Pack AcmeNova ZIP",
+      "label": "Robita Plugin: Pack ZIP",
       "type": "shell",
       "command": "robita-plugin pack . -o dist/acmenova-customer-service.agent-plugin.zip",
-      "group": { "kind": "build", "isDefault": true },
-      "problemMatcher": []
-    },
-    {
-      "label": "Robita Plugin: Publish AcmeNova to My Markt",
-      "type": "shell",
-      "command": "robita-plugin publish . --server ${env:ROBITA_SERVER_URL} --token ${env:ROBITA_API_TOKEN} --visibility public-lab",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
       "problemMatcher": []
     }
   ]

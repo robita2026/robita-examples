@@ -1,0 +1,25 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Robita Plugin: Validate",
+      "type": "shell",
+      "command": "robita-plugin validate .",
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Robita Plugin: Pack ZIP",
+      "type": "shell",
+      "command": "robita-plugin pack . -o dist/mail-guard.agent-plugin.zip",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}

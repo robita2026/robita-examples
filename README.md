@@ -1,93 +1,58 @@
-# Robita Developer Examples, SDK & Public Guides
+# Robita examples
 
-Welcome to the official **Robita** public developer repository (`https://github.com/robita2026/robita-examples`).
+Working examples for [Robita](https://robita.tech): teach it your way of working, connect your own programs, and build plugins.
+All companies, people and numbers in the samples are made up.
 
-Everything here is cleanly documented, beginner-friendly, and follows Robita's open protocol standards:
-- **Model Context Protocol (MCP)** — Connect Claude Desktop, Cursor, VS Code, n8n, Python, or Node.js to your Robita account over Streamable HTTP (`2025-11-25`, `2025-06-18`, `2026-07-28`).
-- **Agent2Agent Protocol (A2A v1.0)** — Bidirectional A2A (`https://a2a-protocol.org/latest/`) with Agent Card discovery, JSON-RPC 2.0, HTTP+JSON REST, SSE streaming, and peer registration.
-- **Agent Plugins v1.0 (`https://agent-plugins.org`) & VS Code Kit** — Build, validate, Ed25519-sign, and deploy declarative skills, scoped RTalk channel bots, sealed HTML UIs, or isolated remote MCP Docker servers to **Robita Markt** and **[Robita.Tech Lab](https://robita.tech/lab)**.
+## Where do I start?
 
-![Robita Architecture Overview](./docs/images/architecture-overview.svg)
-
----
-
-## Before You Start (Prerequisites)
-
-- **Python 3.10+** (for `robita-plugin-sdk`, Python MCP client, and A2A examples)
-- **Node.js 20+** (only needed if using the zero-dependency Node.js MCP client)
-- **Robita account** at [`https://chat.robita.tech`](https://chat.robita.tech) to generate a Personal API Key (`pat_...`) under **Settings → API Keys & Connected Agents**
-- *(Optional)* **Docker** if you want to package and run remote custom-code MCP/A2A containers
-
-> **Start with zero setup risk:** Try the **local A2A v1.0 sample server + client** below first — it runs 100% locally with zero tokens, zero Docker, and zero cloud credentials.
-
----
-
-## Quick Navigation
-
-| What do you want to build? | Start Tutorial | Runnable Code |
+| I want to … | Start here | Programming? |
 |---|---|---|
-| **Connect an external agent to your Robita account (MCP)** | [MCP Tutorial (Step-by-Step)](./docs/MCP_TUTORIAL.md) | [`examples/mcp/`](./examples/mcp/) (`python/`, `node/`, `claude_desktop_config.json`) |
-| **Connect agents via A2A v1.0 (Client + Server)** | [A2A v1.0 Tutorial (Step-by-Step)](./docs/A2A_TUTORIAL.md) | [`examples/a2a/`](./examples/a2a/) (`client/`, `server/` + hardened `Dockerfile`) |
-| **Build a custom Robita Plugin or RTalk Bot in VS Code** | [Plugin Development Guide](./docs/PLUGIN_DEVELOPMENT.md) | [`tools/robita-plugin-sdk/`](./tools/robita-plugin-sdk/) + [`examples/plugins/`](./examples/plugins/) |
-| **Customer Service RTalk Bot Example (`acmenova-customer-service`)** | [AcmeNova Example README](./examples/plugins/acmenova-customer-service/README.md) | [`examples/plugins/acmenova-customer-service/`](./examples/plugins/acmenova-customer-service/) |
-| **Custom Code MCP Plugin in Isolated Docker (`mcp-docker-starter`)** | [Plugin Development Guide §5](./docs/PLUGIN_DEVELOPMENT.md#5-running-a-remote-mcp-server-hardened-docker) | [`examples/plugins/mcp-docker-starter/`](./examples/plugins/mcp-docker-starter/) |
+| have Robita do a job my way, every time | [Skills](docs/SKILLS_TUTORIAL.md) | no |
+| have that job run by itself | [Automations](docs/AUTOMATIONS_TUTORIAL.md) | no |
+| have a helper answer questions in a channel | [Channel helper](docs/CHANNEL_HELPER_TUTORIAL.md) | no |
+| use Robita from Claude, Cursor, VS Code or a script | [MCP](docs/MCP_TUTORIAL.md) | a little |
+| let two AI agents work together | [A2A](docs/A2A_TUTORIAL.md) | yes |
+| share skills, tools and rules with others | [Plugins](docs/PLUGIN_DEVELOPMENT.md) | a little |
 
----
+New here? Take a skill. It is one text file and takes five minutes.
 
-## Quickstart in 60 Seconds
+## Business skills, ready to import
 
-### 1. Test A2A v1.0 Locally First (No API Key Needed)
+| Skill | What it does |
+|---|---|
+| [weekly-report](examples/skills/weekly-report) | one page for the manager, from notes and numbers |
+| [invoice-check](examples/skills/invoice-check) | compares invoice, order and delivery, and lists each difference |
+| [mail-triage](examples/skills/mail-triage) | sorts customer mails by urgency and drafts the replies |
+| [contract-check](examples/skills/contract-check) | deadlines, costs and unusual clauses, each with its clause number |
+| [meeting-to-tasks](examples/skills/meeting-to-tasks) | decisions, tasks with owner and date, open questions |
+
+Each folder has the skill, sample files to try it with, and the result to expect.
+
+## Code
+
+| Folder | Content |
+|---|---|
+| [examples/mcp](examples/mcp) | Python and Node.js clients; ask Robita about a file in RDrive |
+| [examples/a2a](examples/a2a) | a client that follows and cancels long tasks; an agent that Robita can ask |
+| [examples/plugins](examples/plugins) | customer service, mail guard (a hook), stock levels (your own tool server) |
+| [tools/robita-plugin-sdk](tools/robita-plugin-sdk) | `robita-plugin`: create, check and pack a plugin |
+
+## Try it without an account
+
 ```bash
-# Terminal 1: Start sample external A2A v1.0 agent (Python standard library only)
-python examples/a2a/server/sample_a2a_agent.py --port 8790
-
-# Terminal 2: Discover Agent Card & send message/send
 pip install -r examples/a2a/client/requirements.txt
-python examples/a2a/client/robita_a2a_client.py \
-  --base-url http://127.0.0.1:8790 \
-  --rpc-url http://127.0.0.1:8790/a2a \
-  --message "Hello Robita A2A!"
+python examples/a2a/server/sample_a2a_agent.py        # first terminal
+python examples/a2a/client/robita_a2a_client.py --agent http://127.0.0.1:8790 --stream "slow: order 1042"
 ```
 
-### 2. Connect Your External Client to Robita via MCP
-```bash
-export ROBITA_API_KEY="pat_your_key_from_settings"
+## Keep your key safe
 
-# Node.js 20+ (zero packages required)
-cd examples/mcp/node && node robita-mcp-client.mjs robita_whoami
+An API key acts as you. Keep it in an environment variable, never in a file you share. Give it only the permissions it needs,
+an end date and a credit limit. If it gets out, revoke it in Robita under **Settings ▸ Connections ▸ Connect & AI Access**.
 
-# Or Python
-cd examples/mcp/python && pip install -r requirements.txt
-python robita_mcp_client.py --call robita_whoami
-```
+## Versions
 
-### 3. Build & Validate a Custom Plugin in VS Code
-```bash
-pip install -e ./tools/robita-plugin-sdk
-robita-plugin validate ./examples/plugins/acmenova-customer-service
-robita-plugin init my-assistant --template rtalk-bot
-```
+Agent Plugins 1.1.0, A2A 1.0, MCP 2026-07-28. Python 3.10 or newer, Node.js 20 or newer.
+Check everything in this repository with `python -m unittest discover -s tests`.
 
----
-
-## Developer Tips & Best Practices
-
-1. **Test read-only first:** Always start with `mcp:self` (`robita_whoami`) before adding `mcp:ask`, `mcp:drive-read`, or write scopes.
-2. **Use Project/Workspace locks:** If an integration only works on one workspace, lock its API key to that project in Settings so it cannot read anything else.
-3. **Expect Approval Cards on sensitive actions:** Mail sends, RTalk messages, deletes, and shares intentionally pause cleanly for human approval inside Robita.
-4. **Never commit API keys or tokens:** Keep `ROBITA_API_KEY` in environment variables or untracked local files.
-
----
-
-## Live Platform Previews
-
-### Robita Platform (`https://robita.tech`)
-![Robita Platform Landing](./docs/images/robita-home.png)
-
-### Robita.Tech Lab Public Plugin Showcase (`https://robita.tech/lab`)
-![Robita Tech Lab Public Showcase](./docs/images/robita-lab-showcase.png)
-
----
-
-## License
-MIT — see [LICENSE](./LICENSE).
+[MIT licence](LICENSE)

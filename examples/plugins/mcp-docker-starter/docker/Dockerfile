@@ -1,5 +1,4 @@
-# Hardened non-root Docker template for Remote MCP / A2A Custom Code Plugins (Rule 21)
-# Deploy on YOUR OWN host or an isolated Plugin Runner — NEVER inside robita-core or robita-net.
+# Runs on your own server, not in Robita. Non-root, no extra packages.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

@@ -1,13 +1,4 @@
-"""CLI for Robita Plugin SDK: ``robita-plugin {init,validate,dev,pack,publish}``.
-
-Validates Agent Plugins v1.0 bundles against Robita Markt Golden Rule 21 checks
-using explicit, standard-library validators (no regular expressions):
-  1. Valid manifest (``plugin.json``) and naming rules
-  2. Remote-only HTTPS MCP transport in ``mcp.json`` (no local ``stdio``)
-  3. Safe archive paths (no symlinks or directory traversal outside bundle root)
-  4. Sealed HTML UI checks via ``html.parser.HTMLParser`` (no external scripts,
-     no outbound network APIs, and no storage/parent frame access)
-"""
+"""CLI for Robita Plugin SDK: ``robita-plugin {init,validate,dev,pack,publish}``."""
 
 from __future__ import annotations
 
@@ -17,262 +8,146 @@ import hashlib
 import json
 import os
 import posixpath
+import re
 import sys
 import urllib.error
 import urllib.request
 import zipfile
 from dataclasses import dataclass
-from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Sequence
 from urllib.parse import urlsplit
 
 from robita_plugin_sdk.templates import (
     HARDENED_MCP_DOCKERFILE,
-    MCP_SERVER_TEMPLATE,
+    HOOK_TEMPLATE,
+    HOOKS_SCHEMA_URL,
     MCP_SCHEMA_URL,
+    MCP_SERVER_TEMPLATE,
     PLUGIN_SCHEMA_URL,
+    hooks_json_template,
     mcp_json_template,
     plugin_json_template,
-    sealed_html_template,
     skill_md_template,
     vscode_launch_json,
     vscode_tasks_json,
 )
 
-# Directories and local environment files excluded when creating release ZIP bundles.
-_PACK_EXCLUDE_DIRS = frozenset({
-    ".git",
-    ".vscode",
-    "__pycache__",
-    "node_modules",
-    "dist",
-    ".venv",
-    "venv",
-    "docker",
-})
-_PACK_EXCLUDE_FILES = frozenset({".env", ".DS_Store"})
+_NAME_RE = re.compile(r"^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
+_SKILL_NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
+_EXTERNAL_SCRIPT_RE = re.compile(r"<script\b[^>]*\bsrc\s*=\s*['\"]?\s*(?:https?:|//|data:)", re.IGNORECASE)
+_NETWORK_API_RE = re.compile(r"\b(?:fetch\s*\(|XMLHttpRequest\b|new\s+WebSocket\b|navigator\.sendBeacon\b)", re.IGNORECASE)
+_SANDBOX_ESCAPE_RE = re.compile(r"\b(?:window\.parent\b|window\.top\b|document\.cookie\b|localStorage\b|sessionStorage\b)", re.IGNORECASE)
 
-_LOWERCASE_ALNUM = frozenset("abcdefghijklmnopqrstuvwxyz0123456789")
-_PLUGIN_NAME_CHARS = _LOWERCASE_ALNUM | frozenset(".-")
-_SKILL_NAME_CHARS = _LOWERCASE_ALNUM | frozenset("-")
+_HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")
+
+_PACK_EXCLUDE_DIRS = frozenset({".git", ".vscode", "__pycache__", "node_modules", "dist", ".venv", "venv", "docker"})
+_PACK_EXCLUDE_FILES = frozenset({".env", ".DS_Store"})
 
 
 @dataclass
 class ValidationIssue:
-    """Single validation problem found while inspecting a plugin directory."""
-
     code: str
     message: str
+    #: A note names a part Robita skips; the plugin still packs and loads.
+    note: bool = False
 
 
-def is_valid_plugin_name(name: object) -> bool:
-    """Return True if ``name`` is a valid Robita / Agent Plugins v1.0 slug.
-
-    Rules:
-      - Non-empty string, at most 64 characters
-      - Only lowercase ASCII letters, digits, ``-``, and ``.``
-      - Starts and ends with a lowercase letter or digit
-      - No consecutive ``--`` or ``..`` sequences
-    """
-    if not isinstance(name, str) or not (1 <= len(name) <= 64):
-        return False
-    if "--" in name or ".." in name:
-        return False
-    if name[0] not in _LOWERCASE_ALNUM or name[-1] not in _LOWERCASE_ALNUM:
-        return False
-    return all(ch in _PLUGIN_NAME_CHARS for ch in name)
-
-
-def is_valid_skill_name(name: object) -> bool:
-    """Return True if ``name`` is a valid skill directory slug (lowercase + hyphens)."""
-    if not isinstance(name, str) or not name:
-        return False
-    if "--" in name:
-        return False
-    if name[0] not in _LOWERCASE_ALNUM or name[-1] not in _LOWERCASE_ALNUM:
-        return False
-    return all(ch in _SKILL_NAME_CHARS for ch in name)
-
-
-class _ExternalScriptDetector(HTMLParser):
-    """HTML parser that flags any ``<script src="...">`` pointing off-bundle."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.found_external = False
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag.lower() != "script" or self.found_external:
-            return
-        for attr_name, attr_val in attrs:
-            if attr_name.lower() == "src" and attr_val is not None:
-                src = attr_val.strip().lower()
-                if src.startswith(("http:", "https:", "//", "data:")):
-                    self.found_external = True
-                    return
-
-
-def has_external_script_tag(html: str) -> bool:
-    """Return True if an HTML document loads a script from an external or data URI."""
-    parser = _ExternalScriptDetector()
-    parser.feed(html)
-    parser.close()
-    return parser.found_external
-
-
-def _contains_token(source: str, token: str) -> bool:
-    """Return True when ``token`` appears on identifier boundaries (case-insensitive)."""
-    lowered = source.lower()
-    target = token.lower()
-    start = 0
-    while True:
-        idx = lowered.find(target, start)
-        if idx < 0:
-            return False
-        before_ok = idx == 0 or not (lowered[idx - 1].isalnum() or lowered[idx - 1] == "_")
-        after = idx + len(target)
-        after_ok = after >= len(lowered) or not (lowered[after].isalnum() or lowered[after] == "_")
-        if before_ok and after_ok:
-            return True
-        start = after
-
-
-def _contains_function_call(source: str, fn_name: str) -> bool:
-    """Return True when ``fn_name(`` is invoked on an identifier boundary."""
-    lowered = source.lower()
-    target = fn_name.lower()
-    start = 0
-    while True:
-        idx = lowered.find(target, start)
-        if idx < 0:
-            return False
-        before_ok = idx == 0 or not (lowered[idx - 1].isalnum() or lowered[idx - 1] == "_")
-        after = idx + len(target)
-        if before_ok and lowered[after:].lstrip().startswith("("):
-            return True
-        start = after
-
-
-def has_forbidden_network_api(source: str) -> bool:
-    """Check sealed UI assets for outbound network APIs forbidden under ``connect-src 'none'``."""
-    return (
-        _contains_function_call(source, "fetch")
-        or _contains_token(source, "XMLHttpRequest")
-        or _contains_token(source, "WebSocket")
-        or _contains_token(source, "navigator.sendBeacon")
-    )
-
-
-def has_sandbox_escape_api(source: str) -> bool:
-    """Check sealed UI assets for parent-frame or browser storage access."""
-    return any(
-        _contains_token(source, api)
-        for api in (
-            "window.parent",
-            "window.top",
-            "document.cookie",
-            "localStorage",
-            "sessionStorage",
-        )
-    )
-
-
-def _validate_manifest(root: Path) -> list[ValidationIssue]:
-    """Validate root ``plugin.json`` existence, JSON syntax, schema URI, and slug."""
-    manifest_path = root / "plugin.json"
-    if not manifest_path.is_file():
-        return [ValidationIssue("invalid_manifest", "Missing required root plugin.json.")]
-
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except Exception as exc:  # noqa: BLE001
-        return [ValidationIssue("invalid_manifest", f"plugin.json is not valid JSON: {exc}")]
-
-    if not isinstance(manifest, dict):
-        return [ValidationIssue("invalid_manifest", "plugin.json root value must be a JSON object.")]
-
-    issues: list[ValidationIssue] = []
-    if manifest.get("$schema") != PLUGIN_SCHEMA_URL:
-        issues.append(ValidationIssue("invalid_manifest", f"$schema must be {PLUGIN_SCHEMA_URL!r}."))
-    name = manifest.get("name")
-    if not is_valid_plugin_name(name):
-        issues.append(ValidationIssue("invalid_manifest", f"Invalid plugin name {name!r}."))
-    return issues
-
-
-def _validate_mcp_config(root: Path) -> list[ValidationIssue]:
-    """Validate optional ``mcp.json`` — only remote HTTPS endpoints are allowed (no ``stdio``)."""
-    mcp_path = root / "mcp.json"
-    if not mcp_path.is_file():
+def _hook_issues(root: Path) -> list[ValidationIssue]:
+    path = root / "hooks.json"
+    if not path.is_file():
         return []
-
     try:
-        mcp = json.loads(mcp_path.read_text(encoding="utf-8"))
-    except Exception as exc:  # noqa: BLE001
-        return [ValidationIssue("invalid_mcp_config", f"mcp.json is not valid JSON: {exc}")]
-
-    if not isinstance(mcp, dict):
-        return [ValidationIssue("invalid_mcp_config", "mcp.json root value must be a JSON object.")]
-
-    issues: list[ValidationIssue] = []
-    if mcp.get("$schema") != MCP_SCHEMA_URL:
-        issues.append(ValidationIssue("invalid_mcp_config", f"mcp.json $schema must be {MCP_SCHEMA_URL!r}."))
-
-    servers = mcp.get("mcpServers")
-    if not isinstance(servers, dict):
-        issues.append(ValidationIssue("invalid_mcp_config", "mcp.json must contain an mcpServers object."))
-        return issues
-
-    for srv_id, cfg in servers.items():
-        if not isinstance(cfg, dict):
-            issues.append(ValidationIssue("invalid_mcp_config", f"mcpServers.{srv_id} must be an object."))
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        return [ValidationIssue("invalid_hooks_config", f"hooks.json is not valid JSON: {exc}")]
+    if not isinstance(config, dict) or set(config) != {"$schema", "hooks"} or not isinstance(config["hooks"], dict):
+        return [ValidationIssue("invalid_hooks_config", "hooks.json needs exactly '$schema' and an object 'hooks'.")]
+    issues = []
+    if config["$schema"] != HOOKS_SCHEMA_URL:
+        issues.append(ValidationIssue("invalid_hooks_config", f"hooks.json $schema must be {HOOKS_SCHEMA_URL!r}."))
+    for event, handlers in config["hooks"].items():
+        if event not in _HOOK_EVENTS or not isinstance(handlers, list) or not handlers:
+            issues.append(ValidationIssue("invalid_hook", f"{event!r}: use one of {', '.join(_HOOK_EVENTS)} with a list."))
             continue
-        transport = cfg.get("type")
-        if transport == "stdio":
-            issues.append(
-                ValidationIssue(
-                    "stdio_not_allowed",
-                    f"MCP server {srv_id!r} uses 'stdio', which is forbidden on Robita cloud. "
-                    "Use remote 'streamable-http' HTTPS.",
-                )
-            )
-        elif transport in ("streamable-http", "sse"):
-            url = str(cfg.get("url") or "")
-            parsed = urlsplit(url)
-            if parsed.scheme != "https" or not parsed.hostname:
-                issues.append(
-                    ValidationIssue(
-                        "invalid_mcp_config",
-                        f"MCP server {srv_id!r} URL must use https:// (got {url!r}).",
-                    )
-                )
-        else:
-            issues.append(ValidationIssue("invalid_mcp_config", f"Unsupported MCP transport {transport!r}."))
-
+        for handler in handlers:
+            command = handler.get("command") if isinstance(handler, dict) else None
+            if not isinstance(command, str) or not command or set(handler) - {"command", "args", "extensions"}:
+                issues.append(ValidationIssue("invalid_hook", f"{event}: a handler has 'command', 'args', 'extensions' only."))
+            elif "/" in command and not (command.startswith("./") and (root / command).is_file()):
+                issues.append(ValidationIssue("invalid_hook", f"{event}: {command!r} must be a file of the plugin as './path'."))
     return issues
 
 
 def validate_plugin_dir(root: Path) -> list[ValidationIssue]:
-    """Validate an unpacked Agent Plugins v1.0 directory against Robita Markt Rule 21 checks."""
+    """Validate an unpacked Agent Plugins 1.1.0 directory against the checks of the Robita Markt."""
+    issues: list[ValidationIssue] = []
     if not root.is_dir():
         return [ValidationIssue("missing_dir", f"Plugin directory does not exist: {root}")]
 
-    issues: list[ValidationIssue] = []
-    issues.extend(_validate_manifest(root))
-    issues.extend(_validate_mcp_config(root))
-
     resolved_root = root.resolve()
+    manifest_path = root / "plugin.json"
+    if not manifest_path.is_file():
+        issues.append(ValidationIssue("invalid_manifest", "Missing required root plugin.json."))
+    else:
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            issues.append(ValidationIssue("invalid_manifest", f"plugin.json is not valid JSON: {exc}"))
+            manifest = None
+        if isinstance(manifest, dict):
+            if manifest.get("$schema") != PLUGIN_SCHEMA_URL:
+                issues.append(ValidationIssue("invalid_manifest", f"$schema must be {PLUGIN_SCHEMA_URL!r}."))
+            name = manifest.get("name")
+            if not isinstance(name, str) or not _NAME_RE.match(name) or len(name) > 64:
+                issues.append(ValidationIssue("invalid_manifest", f"Invalid plugin name {name!r}."))
 
-    # Walk the bundle tree without following symlinks to guarantee safe ZIP contents.
+    # Check mcp.json if present
+    mcp_path = root / "mcp.json"
+    if mcp_path.is_file():
+        try:
+            mcp = json.loads(mcp_path.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            issues.append(ValidationIssue("invalid_mcp_config", f"mcp.json is not valid JSON: {exc}"))
+            mcp = None
+        if isinstance(mcp, dict):
+            if mcp.get("$schema") != MCP_SCHEMA_URL:
+                issues.append(ValidationIssue("invalid_mcp_config", f"mcp.json $schema must be {MCP_SCHEMA_URL!r}."))
+            servers = mcp.get("mcpServers")
+            if not isinstance(servers, dict):
+                issues.append(ValidationIssue("invalid_mcp_config", "mcp.json must contain an mcpServers object."))
+            else:
+                for srv_id, cfg in servers.items():
+                    if not isinstance(cfg, dict):
+                        issues.append(ValidationIssue("invalid_mcp_config", f"mcpServers.{srv_id} must be an object."))
+                        continue
+                    if cfg.get("type") in ("stdio", "sse"):
+                        issues.append(
+                            ValidationIssue(
+                                "unsupported_transport",
+                                f"MCP server {srv_id!r} uses {cfg['type']!r}; Robita skips it and connects to 'streamable-http' only.",
+                                note=True,
+                            )
+                        )
+                    elif cfg.get("type") == "streamable-http":
+                        url = str(cfg.get("url") or "")
+                        parsed = urlsplit(url)
+                        if parsed.scheme != "https" or not parsed.hostname:
+                            issues.append(ValidationIssue("invalid_mcp_config", f"MCP server {srv_id!r} URL must use https:// (got {url!r})."))
+                    else:
+                        issues.append(ValidationIssue("invalid_mcp_config", f"Unsupported MCP transport {cfg.get('type')!r}."))
+
+    issues += _hook_issues(root)
+
+    # Walk files checking symlinks, path safety, SKILL.md, and sealed HTML UI
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dp = Path(dirpath)
+        # Skip non-bundle dev directories
         dirnames[:] = [d for d in dirnames if d not in _PACK_EXCLUDE_DIRS]
         for d in list(dirnames):
             if (dp / d).is_symlink():
                 issues.append(ValidationIssue("symlink_forbidden", f"Symlink directory is forbidden: {dp / d}"))
                 dirnames.remove(d)
-
         for fname in filenames:
             if fname in _PACK_EXCLUDE_FILES:
                 continue
@@ -285,44 +160,27 @@ def validate_plugin_dir(root: Path) -> list[ValidationIssue]:
             except ValueError:
                 issues.append(ValidationIssue("path_traversal", f"Path escapes plugin root: {fpath}"))
                 continue
-
             rel = fpath.relative_to(root).as_posix()
             parts = rel.split("/")
             if len(parts) == 3 and parts[0] == "skills" and parts[2] == "SKILL.md":
-                if not is_valid_skill_name(parts[1]):
+                if not _SKILL_NAME_RE.match(parts[1]):
                     issues.append(ValidationIssue("invalid_skill", f"Invalid skill directory name: {parts[1]!r}"))
-
             ext = fpath.suffix.lower()
             if ext in (".html", ".htm", ".js", ".mjs"):
                 text = fpath.read_text(encoding="utf-8", errors="replace")
-                if ext in (".html", ".htm") and has_external_script_tag(text):
-                    issues.append(
-                        ValidationIssue("external_script_forbidden", f"{rel} contains an external <script src=...>.")
-                    )
-                if has_forbidden_network_api(text):
-                    issues.append(
-                        ValidationIssue(
-                            "network_api_forbidden",
-                            f"{rel} calls a forbidden network API (fetch/XHR/WebSocket).",
-                        )
-                    )
-                if has_sandbox_escape_api(text):
-                    issues.append(
-                        ValidationIssue(
-                            "sandbox_escape_forbidden",
-                            f"{rel} accesses parent/storage/cookies.",
-                        )
-                    )
+                if ext in (".html", ".htm") and _EXTERNAL_SCRIPT_RE.search(text):
+                    issues.append(ValidationIssue("external_script_forbidden", f"{rel} contains an external <script src=...>."))
+                if _NETWORK_API_RE.search(text):
+                    issues.append(ValidationIssue("network_api_forbidden", f"{rel} calls a forbidden network API (fetch/XHR/WebSocket)."))
+                if _SANDBOX_ESCAPE_RE.search(text):
+                    issues.append(ValidationIssue("sandbox_escape_forbidden", f"{rel} accesses parent/storage/cookies."))
 
     return issues
 
 
 def pack_plugin_dir(root: Path, output_zip: Path) -> tuple[Path, str, int]:
-    """Validate and deterministically pack a plugin directory into an Agent Plugins v1.0 ZIP.
-
-    Uses fixed ZIP timestamps so repeated builds produce identical SHA-256 digests.
-    """
-    issues = validate_plugin_dir(root)
+    """Validate and deterministically pack a plugin directory into an Agent Plugins 1.1.0 ZIP."""
+    issues = [i for i in validate_plugin_dir(root) if not i.note]
     if issues:
         summary = "; ".join(f"[{i.code}] {i.message}" for i in issues)
         raise ValueError(f"Plugin validation failed: {summary}")
@@ -352,44 +210,32 @@ def pack_plugin_dir(root: Path, output_zip: Path) -> tuple[Path, str, int]:
     return output_zip, hashlib.sha256(raw).hexdigest(), len(entries)
 
 
-# ---------------------------------------------------------------------------
-# Subcommands: init, validate, dev, pack, publish
-# ---------------------------------------------------------------------------
-
-
 def cmd_init(args: argparse.Namespace) -> int:
-    """Scaffold a new Agent Plugins v1.0 directory with VS Code tasks and templates."""
     name = args.name.strip().lower()
-    if not is_valid_plugin_name(name):
-        print(
-            f"error: invalid plugin name {name!r} (lowercase alphanumeric, hyphens, dots; max 64 chars)",
-            file=sys.stderr,
-        )
+    if not _NAME_RE.match(name) or len(name) > 64:
+        print(f"error: invalid plugin name {name!r} (lowercase alphanumeric, hyphens, dots; max 64 chars)", file=sys.stderr)
         return 2
     target = Path(args.dir or name)
     if target.exists() and any(target.iterdir()) and not args.force:
-        print(
-            f"error: target directory {target} already exists and is not empty (use --force to overwrite)",
-            file=sys.stderr,
-        )
+        print(f"error: target directory {target} already exists and is not empty (use --force to overwrite)", file=sys.stderr)
         return 2
 
     target.mkdir(parents=True, exist_ok=True)
     (target / "plugin.json").write_text(plugin_json_template(name, template=args.template), encoding="utf-8")
 
-    skill_dir = target / "skills" / (f"{name}-assistant" if args.template == "rtalk-bot" else f"{name}-skill")
+    skill_dir = target / "skills" / f"{name}-skill"
     skill_dir.mkdir(parents=True, exist_ok=True)
-    (skill_dir / "SKILL.md").write_text(skill_md_template(name, template=args.template), encoding="utf-8")
+    (skill_dir / "SKILL.md").write_text(skill_md_template(name), encoding="utf-8")
 
     vscode_dir = target / ".vscode"
     vscode_dir.mkdir(parents=True, exist_ok=True)
     (vscode_dir / "tasks.json").write_text(vscode_tasks_json(name), encoding="utf-8")
     (vscode_dir / "launch.json").write_text(vscode_launch_json(name), encoding="utf-8")
 
-    if args.template == "html-ui":
-        ui_dir = target / "tech.robita" / "ui"
-        ui_dir.mkdir(parents=True, exist_ok=True)
-        (ui_dir / "index.html").write_text(sealed_html_template(name), encoding="utf-8")
+    if args.template == "hooks":
+        (target / "hooks.json").write_text(hooks_json_template(), encoding="utf-8")
+        (target / "hooks").mkdir(exist_ok=True)
+        (target / "hooks" / "check_tool.py").write_text(HOOK_TEMPLATE, encoding="utf-8")
 
     if args.template == "mcp-docker":
         (target / "mcp.json").write_text(mcp_json_template(name), encoding="utf-8")
@@ -403,34 +249,29 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
-    """Validate a local plugin folder and print clear diagnostics."""
     root = Path(args.path)
     issues = validate_plugin_dir(root)
-    if issues:
-        for issue in issues:
-            print(f"FAIL [{issue.code}]: {issue.message}", file=sys.stderr)
+    for issue in issues:
+        print(f"{'NOTE' if issue.note else 'FAIL'} [{issue.code}]: {issue.message}", file=sys.stderr)
+    if any(not issue.note for issue in issues):
         return 1
-    print(f"OK: {root} is a valid Agent Plugins v1.0 Robita bundle.")
+    print(f"OK: {root} is a valid Agent Plugins 1.1.0 Robita bundle.")
     return 0
 
 
 def cmd_dev(args: argparse.Namespace) -> int:
-    """Validate locally and print the next command for Docker MCP or My Markt testing."""
     root = Path(args.path)
     issues = validate_plugin_dir(root)
-    if issues:
-        for issue in issues:
-            print(f"FAIL [{issue.code}]: {issue.message}", file=sys.stderr)
+    for issue in issues:
+        print(f"{'NOTE' if issue.note else 'FAIL'} [{issue.code}]: {issue.message}", file=sys.stderr)
+    if any(not issue.note for issue in issues):
         return 1
     print(f"Validated {root} cleanly.")
     docker_file = root / "docker" / "Dockerfile"
     if docker_file.is_file():
         print("Remote MCP Docker template detected. Run isolated locally with:")
         print(f"  docker build -f {docker_file} -t robita-plugin-local {docker_file.parent}")
-        print(
-            "  docker run --rm --read-only --cap-drop=ALL "
-            "--security-opt=no-new-privileges:true -p 8787:8787 robita-plugin-local"
-        )
+        print("  docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges:true -p 8787:8787 robita-plugin-local")
     else:
         print("Declarative plugin ready. Pack & upload to My Markt (private visibility) for instant signed testing:")
         print(f"  robita-plugin pack {root} -o dist/plugin.agent-plugin.zip")
@@ -438,7 +279,6 @@ def cmd_dev(args: argparse.Namespace) -> int:
 
 
 def cmd_pack(args: argparse.Namespace) -> int:
-    """Pack a validated plugin directory into a reproducible ``.agent-plugin.zip``."""
     root = Path(args.path)
     out = Path(args.output) if args.output else root / "dist" / f"{root.resolve().name}.agent-plugin.zip"
     try:
@@ -452,7 +292,6 @@ def cmd_pack(args: argparse.Namespace) -> int:
 
 
 def cmd_publish(args: argparse.Namespace) -> int:
-    """Pack (if directory) and upload a plugin bundle to Robita Markt / My Markt."""
     src = Path(args.source)
     if src.is_dir():
         out = src / "dist" / f"{src.resolve().name}.agent-plugin.zip"
@@ -504,13 +343,12 @@ def cmd_publish(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Create the top-level ``robita-plugin`` argument parser."""
-    parser = argparse.ArgumentParser(prog="robita-plugin", description="Robita Plugin SDK CLI (Agent Plugins v1.0)")
+    parser = argparse.ArgumentParser(prog="robita-plugin", description="Robita Plugin SDK CLI (Agent Plugins 1.1.0)")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_init = sub.add_parser("init", help="Scaffold a new Agent Plugins v1.0 plugin with VS Code config")
+    p_init = sub.add_parser("init", help="Scaffold a new Agent Plugins 1.1.0 plugin with VS Code config")
     p_init.add_argument("name", help="Plugin slug (lowercase alphanumeric + hyphens)")
-    p_init.add_argument("--template", choices=["declarative", "rtalk-bot", "mcp-docker", "html-ui"], default="declarative")
+    p_init.add_argument("--template", choices=["declarative", "mcp-docker", "hooks"], default="declarative")
     p_init.add_argument("--dir", help="Target directory (defaults to ./<name>)")
     p_init.add_argument("--force", action="store_true")
     p_init.set_defaults(func=cmd_init)
@@ -540,7 +378,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entry point returning POSIX exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
     return int(args.func(args))

@@ -1,25 +1,11 @@
-"""Runnable A2A v1.0 Client for Robita (and any A2A v1.0 Agent).
+"""Give a task to an A2A 1.0 agent: Robita, or the sample agent in ../server.
 
-=============================================================================
-QUICK START & TIPS
-=============================================================================
-- Against Robita Cloud:
-    export ROBITA_API_KEY="pat_your_key_here"
-    python robita_a2a_client.py --discover-only
-    python robita_a2a_client.py --message "Summarize my open tasks"
+    python robita_a2a_client.py --card                         show what the agent can do
+    python robita_a2a_client.py "Where is order 1042?"         ask and wait
+    python robita_a2a_client.py --stream "slow: order 1042"    follow a long task live
+    python robita_a2a_client.py --stream --cancel-after 3 "slow: order 1042"
 
-- Against the included local sample A2A server (no login needed):
-    python ../server/sample_a2a_agent.py --port 8790   # terminal 1
-    python robita_a2a_client.py \\
-      --base-url http://127.0.0.1:8790 \\
-      --rpc-url http://127.0.0.1:8790/a2a \\
-      --message "Hello A2A"                            # terminal 2
-
-Important A2A v1.0 rules (https://a2a-protocol.org/latest/):
-  1. Send header `A2A-Version: 1.0`.
-  2. Set `message.role` to `"ROLE_USER"` (SCREAMING_SNAKE_CASE ProtoJSON enum).
-  3. Set parts as `[{"text": "..."}]` (member-based polymorphism, no legacy `kind`).
-=============================================================================
+Without --agent it talks to Robita and needs ROBITA_API_KEY with the permission a2a:invoke.
 """
 
 from __future__ import annotations
@@ -28,124 +14,140 @@ import argparse
 import json
 import os
 import sys
+import threading
 import uuid
-from typing import Any
+from typing import Any, Iterator
+from urllib.parse import urlsplit
 
 import httpx
 
-DEFAULT_BASE_URL = "https://chat.robita.tech"
+ROBITA = "https://chat.robita.tech"
+WAITING = {
+    "TASK_STATE_AUTH_REQUIRED": "Waiting for the owner. Open Robita, the request is in the notifications.",
+    "TASK_STATE_INPUT_REQUIRED": "The agent has a question. Send the answer as a new message.",
+}
 
 
-def _build_headers(token: str) -> dict[str, str]:
-    """Build standard A2A v1.0 HTTP headers with optional Bearer credentials."""
-    headers = {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        "A2A-Version": "1.0",
-    }
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return headers
+class A2AClient:
+    def __init__(self, agent: str, key: str = "") -> None:
+        self.agent = agent.rstrip("/")
+        self.http = httpx.Client(timeout=httpx.Timeout(30, read=600), headers={"A2A-Version": "1.0"})
+        self.card = self.http.get(f"{self.agent}/.well-known/agent-card.json").raise_for_status().json()
+        self.url = next((i["url"] for i in self.card["supportedInterfaces"]
+                         if i["protocolBinding"] == "JSONRPC" and i["protocolVersion"] == "1.0"), "")
+        if not self.url:
+            raise RuntimeError("This agent does not offer A2A 1.0 over JSON-RPC.")
+        # A card may name any address. The key goes only to the agent you chose.
+        if key and urlsplit(self.url)[:2] == urlsplit(self.agent)[:2]:
+            self.http.headers["Authorization"] = f"Bearer {key}"
+
+    @staticmethod
+    def _body(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        return {"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": method, "params": params}
+
+    @staticmethod
+    def _result(answer: dict[str, Any]) -> dict[str, Any]:
+        if "error" in answer:
+            raise RuntimeError(f"{answer['error'].get('message')} (code {answer['error'].get('code')})")
+        return answer["result"]
+
+    def call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        return self._result(self.http.post(self.url, json=self._body(method, params)).raise_for_status().json())
+
+    @staticmethod
+    def message(text: str) -> dict[str, Any]:
+        return {"message": {"messageId": str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": text}]}}
+
+    def send(self, text: str) -> dict[str, Any]:
+        return self.call("SendMessage", self.message(text))
+
+    def stream(self, text: str) -> Iterator[dict[str, Any]]:
+        body = self._body("SendStreamingMessage", self.message(text))
+        with self.http.stream("POST", self.url, json=body, headers={"Accept": "text/event-stream"}) as response:
+            response.raise_for_status()
+            if "text/event-stream" not in response.headers.get("content-type", ""):
+                yield self._result(json.loads(response.read()))
+                return
+            for line in response.iter_lines():
+                if line.startswith("data:"):
+                    yield self._result(json.loads(line[5:]))
+
+    def cancel(self, task_id: str) -> dict[str, Any]:
+        return self.call("CancelTask", {"id": task_id})
 
 
-def discover_card(client: httpx.Client, base_url: str) -> dict[str, Any]:
-    """Step 1: Fetch the standard A2A discovery card (`/.well-known/agent-card.json`)."""
-    card_url = f"{base_url.rstrip('/')}/.well-known/agent-card.json"
-    response = client.get(card_url, headers={"Accept": "application/json", "A2A-Version": "1.0"})
-    response.raise_for_status()
-    return response.json()
+def text_of(holder: dict[str, Any] | None) -> str:
+    return "".join(p.get("text", "") for p in (holder or {}).get("parts", []))
 
 
-def rpc_call(
-    client: httpx.Client,
-    rpc_url: str,
-    token: str,
-    method: str,
-    params: dict[str, Any],
-) -> dict[str, Any]:
-    """Step 2: Send an A2A v1.0 JSON-RPC 2.0 request (`message/send`, `tasks/get`, etc.)."""
-    payload = {
-        "jsonrpc": "2.0",
-        "id": str(uuid.uuid4()),
-        "method": method,
-        "params": params,
-    }
-    response = client.post(rpc_url, headers=_build_headers(token), json=payload)
+def show_state(status: dict[str, Any]) -> None:
+    state = status["state"]
+    print(f"[{state.removeprefix('TASK_STATE_').lower()}] {WAITING.get(state) or text_of(status.get('message'))}".rstrip())
 
-    if response.status_code == 401:
-        raise RuntimeError("401 Unauthorized: pass --token or set ROBITA_API_KEY='pat_...'.")
-    if response.status_code == 403:
-        raise RuntimeError(
-            f"403 Forbidden: blocked by Enterprise Policy P13/P16 or missing scope. "
-            f"Details: {response.text}"
-        )
-    response.raise_for_status()
 
-    body = response.json()
-    if body.get("error") is not None:
-        raise RuntimeError(f"A2A JSON-RPC error: {body['error']}")
-    return body["result"]
+def show_task(task: dict[str, Any]) -> None:
+    show_state(task["status"])
+    for artifact in task.get("artifacts") or []:
+        print(text_of(artifact))
+
+
+def follow(client: A2AClient, text: str, cancel_after: float) -> None:
+    def cancel(task_id: str) -> None:
+        try:
+            client.cancel(task_id)
+        except (httpx.HTTPError, RuntimeError) as error:  # for example: it has just finished
+            print(f"Not canceled: {error}", file=sys.stderr)
+
+    timer = None
+    try:
+        for event in client.stream(text):
+            if "task" in event:
+                task_id = event["task"]["id"]
+                print(f"Task {task_id}")
+                show_task(event["task"])
+                if cancel_after and timer is None:
+                    timer = threading.Timer(cancel_after, cancel, [task_id])
+                    timer.start()
+            elif "statusUpdate" in event:
+                show_state(event["statusUpdate"]["status"])
+            elif "artifactUpdate" in event:
+                print(text_of(event["artifactUpdate"]["artifact"]))
+            elif "message" in event:
+                print(text_of(event["message"]))
+    finally:
+        if timer:
+            timer.cancel()
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Invoke an A2A v1.0 agent (Robita or local peer)")
-    parser.add_argument("--base-url", default=os.environ.get("ROBITA_BASE_URL", DEFAULT_BASE_URL))
-    parser.add_argument("--rpc-url", default="", help="Override JSON-RPC URL (default: from Agent Card)")
-    parser.add_argument("--token", default=os.environ.get("ROBITA_API_KEY", ""))
-    parser.add_argument("--message", default="Hello from external A2A v1.0 client!")
-    parser.add_argument("--discover-only", action="store_true", help="Only print the Agent Card and exit")
+    parser = argparse.ArgumentParser(description="Give a task to an A2A 1.0 agent")
+    parser.add_argument("text", nargs="?", default="")
+    parser.add_argument("--agent", default=ROBITA, help="address of the agent (default: Robita)")
+    parser.add_argument("--card", action="store_true", help="only show the agent card")
+    parser.add_argument("--stream", action="store_true", help="follow the task live")
+    parser.add_argument("--cancel-after", type=float, default=0, metavar="SECONDS",
+                        help="with --stream: cancel the task after this time")
     args = parser.parse_args()
-
-    with httpx.Client(timeout=60.0) as client:
-        # 1. Discover Agent Card (no auth needed for /.well-known/agent-card.json).
-        card = discover_card(client, args.base_url)
-        print("Discovered Agent Card:")
-        print(f"  Name: {card.get('name')}")
-        print(f"  Version: {card.get('version')}")
-        interfaces = card.get("supportedInterfaces") or []
-        print(f"  Supported Interfaces: {json.dumps(interfaces, indent=2)}")
-
-        if args.discover_only:
-            return 0
-
-        # 2. Pick the JSON-RPC URL advertised by the Agent Card unless overridden.
-        rpc_url = args.rpc_url
-        if not rpc_url:
-            jsonrpc_iface = next((i for i in interfaces if i.get("protocolBinding") == "JSONRPC"), None)
-            rpc_url = (jsonrpc_iface or {}).get("url") or f"{args.base_url.rstrip('/')}/api/v1/a2a"
-
-        # Detect Robita public hostname cleanly without regex.
-        hostname = httpx.URL(args.base_url).host or ""
-        if hostname.endswith("robita.tech") and not args.token:
-            print(
-                "Tip: Connecting to Robita requires a token. Set ROBITA_API_KEY or pass --token.",
-                file=sys.stderr,
-            )
-            return 1
-
-        # 3. Submit a task via A2A v1.0 `message/send`.
-        task = rpc_call(
-            client,
-            rpc_url,
-            args.token,
-            "message/send",
-            {
-                "message": {
-                    "messageId": str(uuid.uuid4()),
-                    "role": "ROLE_USER",
-                    "parts": [{"text": args.message}],
-                }
-            },
-        )
-        print("\nTask Result:")
-        print(json.dumps(task, indent=2))
-
-        # 4. Poll/verify persisted task state using `tasks/get`.
-        task_id = task.get("id")
-        if task_id:
-            fetched = rpc_call(client, rpc_url, args.token, "tasks/get", {"id": task_id})
-            print(f"\nVerified tasks/get state={fetched.get('status', {}).get('state')}")
-
+    if not args.card and not args.text:
+        parser.error("Write what the agent should do, or use --card.")
+    key = os.environ.get("ROBITA_API_KEY" if args.agent.rstrip("/") == ROBITA else "A2A_BEARER_TOKEN", "")
+    if args.agent.rstrip("/") == ROBITA and not args.card and not key:
+        parser.error("Set ROBITA_API_KEY first. See docs/A2A_TUTORIAL.md.")
+    try:
+        client = A2AClient(args.agent, key)
+        if args.card:
+            print(json.dumps(client.card, indent=2, ensure_ascii=False))
+        elif args.stream:
+            follow(client, args.text, args.cancel_after)
+        else:
+            result = client.send(args.text)
+            if "task" in result:
+                show_task(result["task"])
+            else:
+                print(text_of(result["message"]))
+    except (httpx.HTTPError, RuntimeError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
     return 0
 
 

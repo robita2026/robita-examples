@@ -1,113 +1,77 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency Node.js 20+ Streamable HTTP MCP client for Robita.
+ * A small client for Robita's MCP server. Node.js 20 or newer, no packages.
  *
- * QUICK START & TIPS:
- *   1. Ensure Node.js 20+ is installed (`node --version`) so built-in `fetch` exists.
- *   2. Create a Personal API Key in Robita -> Settings -> API Keys & Connected Agents.
- *      Tip: Enable `mcp:self` to run `robita_whoami`, and `mcp:ask` to run `robita_chat`.
- *   3. Run:
- *        export ROBITA_API_KEY="pat_your_key_here"
- *        node robita-mcp-client.mjs
- *        node robita-mcp-client.mjs robita_whoami
- *        node robita-mcp-client.mjs robita_chat '{"message":"Summarize my workspace"}'
+ *   export ROBITA_API_KEY="rbk_..."
+ *   node robita-mcp-client.mjs                                     which tools may this key use?
+ *   node robita-mcp-client.mjs robita_whoami                       call one tool
+ *   node robita-mcp-client.mjs drive_search '{"query": "offer"}'   call a tool with arguments
  */
 
-function stripTrailingSlashes(url) {
-  let clean = url;
-  while (clean.endsWith('/')) {
-    clean = clean.slice(0, -1);
-  }
-  return clean;
-}
+const URL = process.env.ROBITA_MCP_URL || 'https://chat.robita.tech/api/v1/mcp';
+const VERSION = '2026-07-28';
+let count = 0;
 
-const MCP_URL = stripTrailingSlashes(process.env.ROBITA_MCP_URL || 'https://chat.robita.tech/api/v1/mcp');
-const API_KEY = process.env.ROBITA_API_KEY || '';
-
-// Negotiated during `initialize`; sent on every subsequent call in `MCP-Protocol-Version`.
-let protocolVersion = '2025-11-25';
-let nextRequestId = 1;
-
-if (!API_KEY) {
-  console.error('Tip: Set ROBITA_API_KEY first, e.g.:');
-  console.error('  ROBITA_API_KEY="pat_your_key" node robita-mcp-client.mjs robita_whoami');
-  process.exit(1);
-}
-
-/**
- * Send one stateless JSON-RPC 2.0 request to Robita's Streamable HTTP MCP server.
- *
- * @param {string} method - JSON-RPC method name (`initialize`, `tools/list`, `tools/call`)
- * @param {Record<string, unknown>} params - Method parameters object
- * @param {boolean} includeVersionHeader - Omit on `initialize`, include afterwards
- */
-async function rpc(method, params = {}, includeVersionHeader = true) {
+/** One request. There is no session and no handshake: each request stands alone. */
+async function request(method, params = {}) {
   const headers = {
-    Authorization: `Bearer ${API_KEY}`,
+    Authorization: `Bearer ${process.env.ROBITA_API_KEY}`,
     'Content-Type': 'application/json',
-    Accept: 'application/json',
+    Accept: 'application/json, text/event-stream',
+    'MCP-Protocol-Version': VERSION,
+    'Mcp-Method': method,
   };
-  if (includeVersionHeader) {
-    headers['MCP-Protocol-Version'] = protocolVersion;
-  }
-
-  const response = await fetch(MCP_URL, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ jsonrpc: '2.0', id: nextRequestId++, method, params }),
+  if (method === 'tools/call') headers['Mcp-Name'] = params.name;
+  const payload = JSON.stringify({
+    jsonrpc: '2.0',
+    id: ++count,
+    method,
+    params: {
+      ...params,
+      _meta: {
+        'io.modelcontextprotocol/protocolVersion': VERSION,
+        'io.modelcontextprotocol/clientCapabilities': {},
+      },
+    },
   });
-
-  if (response.status === 401) {
-    throw new Error('401 Unauthorized: Check that ROBITA_API_KEY is valid and not revoked.');
+  let response;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    response = await fetch(URL, { method: 'POST', headers, body: payload });
+    if (response.status !== 429) break; // 429: too many calls at once, nothing was done
+    const wait = Number(response.headers.get('Retry-After')) || 2 ** attempt;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(wait, 30) * 1000));
   }
-  if (response.status === 403) {
-    throw new Error(`403 Forbidden (scope or Enterprise Policy P15): ${await response.text()}`);
+  if (response.status === 401) throw new Error('The key is wrong, expired or revoked. Make a new one in Robita.');
+  const text = await response.text();
+  let body = {};
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // not JSON: the text below says what came back
   }
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}: ${await response.text()}`);
-  }
-
-  const body = await response.json();
-  if (body.error) {
-    throw new Error(`MCP JSON-RPC error ${JSON.stringify(body.error)}`);
-  }
-  return body.result ?? {};
+  if (!body.result) throw new Error(`HTTP ${response.status}: ${JSON.stringify(body.error) || text.slice(0, 300)}`);
+  return body.result;
 }
 
 async function main() {
-  // Step 1: Handshake with Robita to confirm protocol version and capabilities.
-  const init = await rpc(
-    'initialize',
-    {
-      protocolVersion,
-      capabilities: {},
-      clientInfo: { name: 'robita-examples-node', version: '1.0.0' },
-    },
-    false,
-  );
-  if (typeof init.protocolVersion === 'string' && init.protocolVersion) {
-    protocolVersion = init.protocolVersion;
+  if (!process.env.ROBITA_API_KEY) throw new Error('Set ROBITA_API_KEY first. See docs/MCP_TUTORIAL.md.');
+  const [name, args = '{}'] = process.argv.slice(2);
+  if (name) {
+    const result = await request('tools/call', { name, arguments: JSON.parse(args) });
+    const text = (result.content || []).filter((part) => part.type === 'text').map((part) => part.text).join('\n');
+    if (result.isError) throw new Error(text || 'The tool failed.');
+    console.log(result.structuredContent ? JSON.stringify(result.structuredContent, null, 2) : text);
+    return;
   }
-  console.log('Connected to Robita MCP:', JSON.stringify(init.serverInfo ?? {}, null, 2));
-
-  // Step 2: Inspect the tools permitted for this API key.
-  const { tools = [] } = await rpc('tools/list');
-  console.log(`\nAvailable tools (${tools.length}):`);
-  for (const tool of tools) {
-    console.log(`  - ${tool.name}: ${tool.title || (tool.description || '').slice(0, 80)}`);
-  }
-
-  // Step 3: Optionally invoke a specific tool passed on the CLI.
-  const toolToCall = process.argv[2];
-  if (toolToCall) {
-    const rawArgs = process.argv[3] ? JSON.parse(process.argv[3]) : {};
-    console.log(`\nCalling ${toolToCall}...`);
-    const result = await rpc('tools/call', { name: toolToCall, arguments: rawArgs });
-    console.log(JSON.stringify(result, null, 2));
-  }
+  let cursor;
+  do {
+    const page = await request('tools/list', cursor ? { cursor } : {});
+    for (const tool of page.tools) console.log(`${tool.name.padEnd(32)} ${tool.title || ''}`);
+    cursor = page.nextCursor;
+  } while (cursor);
 }
 
-main().catch((err) => {
-  console.error(err.message || err);
-  process.exit(1);
+main().catch((error) => {
+  console.error(`error: ${error.message}`);
+  process.exitCode = 1;
 });

@@ -1,11 +1,10 @@
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "acmenova-customer-service",
-  "version": "1.0.0",
-  "description": "Scoped RTalk AI Customer Service assistant for AcmeNova GmbH grounded strictly in bound Project documentation.",
+  "version": "2.0.0",
+  "description": "Answers customer questions from the documents of one project, with the source, and says so when the answer is not there.",
   "author": {
-    "name": "AcmeNova GmbH · Robita Lab",
-    "url": "https://robita.tech/lab"
+    "name": "AcmeNova (made-up company)"
   },
   "homepage": "https://robita.tech/lab",
   "license": "MIT",
@@ -18,52 +17,33 @@
   ],
   "extensions": {
     "tech.robita": {
-      "title": "AcmeNova AI Customer Service",
+      "title": "AcmeNova customer service",
       "category": "support",
       "text": {
         "en": {
-          "tagline": "Grounded RTalk customer support bot answering from AcmeNova project docs with citations and honest escalation.",
-          "description": "Binds to a Robita Project containing AcmeNova GmbH documentation and an RTalk support channel. Automatically answers product, warranty, SLA, and troubleshooting questions with document citations and escalates honestly when a fact is undocumented.",
-          "insideRobita": "Replies automatically in your bound RTalk channel under bot:acmenova-customer-service while active."
+          "tagline": "Answers customer questions from your documents.",
+          "description": "Use it in a chat, in a project, or as a helper in an RTalk channel. It names the document behind each answer and says so when the documents do not hold it."
         },
         "de": {
-          "tagline": "RTalk-Kundensupport-Bot auf Basis der AcmeNova-Projektdokumentation mit Quellenangaben und ehrlicher Eskalation.",
-          "description": "Verbindet ein Robita-Projekt mit AcmeNova-GmbH-Dokumenten mit einem RTalk-Support-Kanal. Beantwortet Produkt-, Garantie-, SLA- und Fehlerfragen mit Dokumentzitaten und eskaliert ehrlich bei fehlenden Angaben.",
-          "insideRobita": "Antwortet im gebundenen RTalk-Kanal automatisch als bot:acmenova-customer-service, solange das Plugin aktiv ist."
+          "tagline": "Beantwortet Kundenfragen aus Ihren Dokumenten.",
+          "description": "Für Chat, Projekt oder als Helfer in einem RTalk-Kanal. Nennt zu jeder Antwort das Dokument und sagt offen, wenn die Dokumente keine Antwort enthalten."
         },
         "fr": {
-          "tagline": "Bot de support client RTalk fondé sur la documentation AcmeNova avec citations et escalade honnête.",
-          "description": "Se lie à un projet Robita contenant la documentation AcmeNova GmbH et à un canal RTalk. Répond avec citations aux questions produit, garantie, SLA et dépannage, et escalade honnêtement si l’information manque.",
-          "insideRobita": "Répond automatiquement dans votre canal RTalk lié sous l’identité bot:acmenova-customer-service."
+          "tagline": "Répond aux questions des clients à partir de vos documents.",
+          "description": "À utiliser dans un chat, un projet ou comme assistant d’un canal RTalk. Il cite le document de chaque réponse et le dit quand les documents ne contiennent pas la réponse."
         },
         "ar": {
-          "tagline": "بوت دعم عملاء RTalk يعتمد على مستندات مشروع AcmeNova مع الاستشهاد بالمصادر والتصعيد الصادق.",
-          "description": "يرتبط بمشروع Robita يحتوي على مستندات AcmeNova GmbH وبقناة دعم RTalk. يجيب تلقائيًا مع ذكر المصادر ويصعّد بصدق عند عدم توفر المعلومة في المستندات.",
-          "insideRobita": "يرد تلقائيًا في قناة RTalk المرتبطة بهوية bot:acmenova-customer-service طالما الإضافة مفعّلة."
+          "tagline": "يجيب عن أسئلة العملاء من مستنداتك.",
+          "description": "للاستخدام في محادثة أو مشروع أو كمساعد في قناة RTalk. يذكر المستند الذي جاءت منه كل إجابة، ويقول بوضوح إذا لم تكن الإجابة في المستندات."
         }
       },
       "permissions": {
         "reads": [
-          "project:rag",
-          "talk:channel:read"
+          "project:rag"
         ],
-        "writes": [
-          "talk:channel:reply"
-        ],
+        "writes": [],
         "externalHosts": [],
         "approvalRequired": false
-      },
-      "rtalkBot": {
-        "enabled": true,
-        "trigger": "channel_message",
-        "ignoreBots": true,
-        "scopes": [
-          "talk:channel:read",
-          "talk:channel:reply"
-        ],
-        "bindProjectRag": true,
-        "maxRepliesPerMinute": 10,
-        "maxCreditsPerDay": 5000
       }
     }
   }

@@ -1,23 +1,7 @@
-"""Minimal hardened Streamable HTTP MCP server starter (Golden Rule 21).
+"""A small MCP tool server. Python standard library only.
 
-=============================================================================
-HOW TO RUN & TEST LOCALLY
-=============================================================================
-1. Run with Python directly during development:
-     python mcp_server.py
-2. Or build & run in an isolated non-root container:
-     docker build -t my-mcp-plugin:1.0.0 .
-     docker run --rm --read-only --cap-drop=ALL \\
-       --security-opt=no-new-privileges:true --pids-limit=64 --memory=256m \\
-       -p 8787:8787 my-mcp-plugin:1.0.0
-3. Test locally with curl:
-     curl -s http://127.0.0.1:8787/health
-     curl -s -X POST http://127.0.0.1:8787/ \\
-       -H "Content-Type: application/json" \\
-       -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ping","arguments":{}}}'
-
-Add your own tools to `TOOLS` and dispatch logic in `call_tool(name, arguments)`.
-=============================================================================
+Put it behind https and write that address into ../mcp.json. If it holds real data,
+check an Authorization header here: each person enters their own key after the install.
 """
 
 from __future__ import annotations
@@ -25,35 +9,18 @@ from __future__ import annotations
 import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import Any
-
-# Declare each MCP tool exposed by this container here.
-TOOLS: list[dict[str, Any]] = [
-    {
-        "name": "ping",
-        "description": "Verify remote MCP connectivity",
-        "inputSchema": {"type": "object", "properties": {}},
-    }
-]
 
 
-def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Execute a tool call requested by Robita.
+STOCK = {"P-100": 14, "P-220": 0, "P-310": 63}
 
-    --- ADD YOUR CUSTOM TOOL HANDLERS HERE ---
-    """
-    if name == "ping":
-        return {"content": [{"type": "text", "text": "pong"}]}
-    return {
-        "isError": True,
-        "content": [{"type": "text", "text": f"Unknown tool: {name}"}],
-    }
+
+def stock_level(article: str) -> str:
+    """Your business logic. The sample reads made-up numbers."""
+    return f"{article}: {STOCK[article]} pieces" if article in STOCK else f"I do not know the article {article}."
 
 
 class McpHandler(BaseHTTPRequestHandler):
-    """Minimal stateless HTTP JSON-RPC handler for MCP `initialize`, `tools/list`, `tools/call`."""
-
-    def _send(self, code: int, payload: dict[str, Any]) -> None:
+    def _send(self, code: int, payload: dict) -> None:
         raw = json.dumps(payload).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -72,41 +39,58 @@ class McpHandler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length) or b"{}")
         method = body.get("method")
         req_id = body.get("id")
-        params = body.get("params") or {}
-
         if method == "initialize":
-            self._send(
-                200,
-                {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {
-                        "protocolVersion": "2025-11-25",
-                        "capabilities": {"tools": {}},
-                        "serverInfo": {"name": "custom-mcp-plugin", "version": "1.0.0"},
-                    },
+            self._send(200, {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "stock-levels", "version": "1.0.0"},
                 },
-            )
+            })
             return
-
+        if req_id is None:  # a notification gets no answer
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if method == "tools/list":
-            self._send(200, {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}})
+            self._send(200, {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "tools": [
+                        {
+                            "name": "stock_level",
+                            "description": "Says how many pieces of an article are in stock",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {"article": {"type": "string", "description": "Article number, for example P-100"}},
+                                "required": ["article"],
+                            },
+                            "annotations": {"readOnlyHint": True},
+                        }
+                    ]
+                },
+            })
             return
-
         if method == "tools/call":
-            tool_name = str(params.get("name") or "")
-            tool_args = params.get("arguments") or {}
-            self._send(200, {"jsonrpc": "2.0", "id": req_id, "result": call_tool(tool_name, tool_args)})
+            params = body.get("params") or {}
+            if params.get("name") != "stock_level":
+                self._send(200, {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "Unknown tool"}})
+                return
+            text = stock_level(str((params.get("arguments") or {}).get("article", "")))
+            self._send(200, {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"content": [{"type": "text", "text": text}]},
+            })
             return
-
-        self._send(
-            400,
-            {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": "Method not found"}},
-        )
+        self._send(400, {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": "Method not found"}})
 
 
 if __name__ == "__main__":
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8787"))
-    print(f"Custom MCP starter listening on http://{host}:{port}")
     HTTPServer((host, port), McpHandler).serve_forever()

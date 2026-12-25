@@ -1,8 +1,8 @@
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "mcp-docker-starter",
-  "version": "1.0.0",
-  "description": "Mcp Docker Starter custom plugin for Robita.",
+  "version": "2.0.0",
+  "description": "Connects Robita to a small tool server of your own. The sample server knows made-up stock levels.",
   "author": {
     "name": "Your Name"
   },
@@ -14,32 +14,32 @@
   ],
   "extensions": {
     "tech.robita": {
-      "title": "Mcp Docker Starter",
+      "title": "Stock levels (sample)",
       "category": "productivity",
       "text": {
         "en": {
-          "tagline": "Mcp Docker Starter plugin for Robita Markt.",
-          "description": "Custom Agent Plugins v1.0 bundle for Mcp Docker Starter."
+          "tagline": "Ask for stock levels in a chat.",
+          "description": "A starting point for your own tool server. Replace the sample data with your warehouse system."
         },
         "de": {
-          "tagline": "Mcp Docker Starter-Plugin für Robita Markt.",
-          "description": "Eigenes Agent-Plugins-v1.0-Paket für Mcp Docker Starter."
+          "tagline": "Lagerbestände im Chat abfragen.",
+          "description": "Ein Startpunkt für Ihren eigenen Werkzeug-Server. Ersetzen Sie die Beispieldaten durch Ihr Lagersystem."
         },
         "fr": {
-          "tagline": "Plugin Mcp Docker Starter pour Robita Markt.",
-          "description": "Paquet Agent Plugins v1.0 personnalisé pour Mcp Docker Starter."
+          "tagline": "Demander les niveaux de stock dans un chat.",
+          "description": "Un point de départ pour votre propre serveur d’outils. Remplacez les données d’exemple par votre système de stock."
         },
         "ar": {
-          "tagline": "إضافة Mcp Docker Starter لسوق Robita Markt.",
-          "description": "حزمة Agent Plugins v1.0 مخصّصة لـ Mcp Docker Starter."
+          "tagline": "اسأل عن مستويات المخزون في المحادثة.",
+          "description": "نقطة بداية لخادم أدوات خاص بك. استبدل البيانات التجريبية بنظام المستودع لديك."
         }
       },
       "permissions": {
-        "reads": [
-          "project:rag"
-        ],
+        "reads": [],
         "writes": [],
-        "externalHosts": [],
+        "externalHosts": [
+          "mcp.example.com"
+        ],
         "approvalRequired": false
       }
     }
