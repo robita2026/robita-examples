@@ -15,10 +15,9 @@ Cases 1 and 2 read mail, so you need a Robita mailbox (**RMail**). Automations u
    in my mailbox with "status" in the subject. Save it as a note in RDrive and send it to me by mail.
    ```
 4. Press **Update draft with AI** and check the three parts.
-   **Look at the first part.** The form cannot show a single weekday yet and turns "every Monday" into "every day". Until that is fixed, leave this automation switched off and press **Run now** each Monday.
 5. In the AI step, choose the skill `weekly-report`.
 6. Press **Save automation**, then **Run now** under **My Recipes**. Nothing starts by itself yet.
-7. Would a daily report suit you too? Then you can switch it on now.
+7. Happy with the result? Switch it on.
 
 The automation reads the 50 newest mails in your inbox, also those you have already opened, and sees how each one begins (the first 1,000 characters). Ask your team to put the news at the top.
 
