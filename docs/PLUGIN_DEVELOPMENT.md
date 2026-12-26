@@ -79,6 +79,10 @@ robita-plugin validate ./my-helper
 robita-plugin pack ./my-helper -o my-helper.agent-plugin.zip
 ```
 
+```text
+OK: ./my-helper is a valid Agent Plugins 1.1.0 Robita bundle.
+```
+
 Then in the **Robita Markt**, tab **My Markt**: **Choose plugin ZIP**, choose the visibility, **Verify & upload**.
 
 | Visibility | Who can install it | Who approves it |

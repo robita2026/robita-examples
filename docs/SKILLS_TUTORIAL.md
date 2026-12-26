@@ -4,7 +4,7 @@ A skill is a written instruction. You write it once, and Robita does that kind o
 
 ## 1. Your first skill in five minutes
 
-1. In Robita, open **Settings ▸ Advanced ▸ My skills** and press **New skill**.
+1. In Robita, open **Settings ▸ Robita's answers ▸ My skills** and press **New skill**.
 2. **Name:** `Friendly reply`
 3. **What should Robita do?**
    ```text
@@ -24,7 +24,10 @@ Try it in a chat: type `/`, pick the skill, paste a mail, send.
    python tools/pack_skills.py
    ```
 2. In **My skills**, press **Import** and choose, for example, `dist/skills/invoice-check.zip`.
+
+   ![My skills with the five imported skills](images/my-skills.png)
 3. In a chat, attach the files from `examples/skills/invoice-check/samples`, type `/`, pick the skill and write "Check this invoice."
+   ![Typing /inv in the chat shows the skill invoice-check; the three files are attached](images/pick-a-skill.png)
 4. Compare the answer with "What you should see" in the skill's README.
 
 ## 3. A skill with files

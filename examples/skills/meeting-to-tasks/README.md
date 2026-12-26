@@ -4,7 +4,7 @@ For everybody who leaves a meeting with a page of notes. It makes decisions, tas
 
 ## Try it
 
-1. Run `python tools/pack_skills.py` in the main folder. In Robita, open **Settings ▸ Advanced ▸ My skills**, press **Import** and choose `dist/skills/meeting-to-tasks.zip`.
+1. Run `python tools/pack_skills.py` in the main folder. In Robita, open **Settings ▸ Robita's answers ▸ My skills**, press **Import** and choose `dist/skills/meeting-to-tasks.zip`.
 2. Open a chat and attach the files from `samples`.
 3. Type `/`, pick **meeting-to-tasks** and write: "What came out of this meeting?"
 

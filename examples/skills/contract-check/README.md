@@ -4,7 +4,7 @@ For people who must read a contract and are not lawyers. It is a reading aid and
 
 ## Try it
 
-1. Run `python tools/pack_skills.py` in the main folder. In Robita, open **Settings ▸ Advanced ▸ My skills**, press **Import** and choose `dist/skills/contract-check.zip`.
+1. Run `python tools/pack_skills.py` in the main folder. In Robita, open **Settings ▸ Robita's answers ▸ My skills**, press **Import** and choose `dist/skills/contract-check.zip`.
 2. Open a chat and attach the files from `samples`.
 3. Type `/`, pick **contract-check** and write: "Check this contract before we sign."
 

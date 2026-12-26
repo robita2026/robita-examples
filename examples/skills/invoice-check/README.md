@@ -4,7 +4,7 @@ For everybody who approves supplier invoices. It compares invoice, order and del
 
 ## Try it
 
-1. Run `python tools/pack_skills.py` in the main folder. In Robita, open **Settings ▸ Advanced ▸ My skills**, press **Import** and choose `dist/skills/invoice-check.zip`.
+1. Run `python tools/pack_skills.py` in the main folder. In Robita, open **Settings ▸ Robita's answers ▸ My skills**, press **Import** and choose `dist/skills/invoice-check.zip`.
 2. Open a chat and attach the files from `samples`.
 3. Type `/`, pick **invoice-check** and write: "Check this invoice."
 
@@ -16,6 +16,8 @@ For everybody who approves supplier invoices. It compares invoice, order and del
 - Overcharged together: 149.00 EUR net.
 - **The bank account differs from the order.** Call the supplier on a number you already know.
 - Payment in 14 days instead of 30.
+
+![The answer in Robita](../../../docs/images/invoice-check-answer.png)
 
 ## Make it yours
 

@@ -36,6 +36,22 @@ class Files(unittest.TestCase):
                 if "://" not in target:
                     self.assertTrue((page.parent / target).exists(), f"{page.relative_to(ROOT)} -> {target}")
 
+    def test_every_picture_is_there_used_small_and_described(self):
+        used = {"social-preview.png"}  # shown by GitHub when somebody shares the link
+        for page in (f for f in published_files() if f.suffix == ".md"):
+            text = page.read_text(encoding="utf-8")
+            pictures = re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", text)
+            pictures += [(alt, src) for src, alt in re.findall(r'<img src="([^"]+)" alt="([^"]*)"', text)]
+            self.assertEqual(text.count("<img ") + text.count("!["), len(pictures), page.relative_to(ROOT))
+            for alt, target in pictures:
+                self.assertTrue(alt, f"{page.relative_to(ROOT)}: {target} has no description")
+                if "://" not in target:
+                    self.assertTrue((page.parent / target).is_file(), f"{page.relative_to(ROOT)} -> {target}")
+                    used.add(Path(target).name)
+        there = {f.name: f.stat().st_size for f in published_files() if f.parent == ROOT / "docs/images"}
+        self.assertEqual(set(there), used)
+        self.assertLess(max(there.values()), 700_000)
+
     def test_no_key_and_nothing_internal_is_published(self):
         bad = re.compile(r"rbk_[A-Za-z0-9]{8}|BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_\w{20}|192\.168\.|/srv/|/home/\w")
         for file in published_files():

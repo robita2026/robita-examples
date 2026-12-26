@@ -13,6 +13,8 @@ flowchart LR
 ## 1. Make a key
 
 1. In Robita, open **Settings ▸ Connections ▸ Connect & AI Access** and go to the API keys.
+
+   ![Connect & AI Access with the address and a ready snippet for each app](images/connect.png)
 2. Make a key. For this tutorial it needs `mcp:ask` and `mcp:drive-read`.
 3. Set an end date and a credit limit. You can also lock it to one project.
 4. Copy the key. It starts with `rbk_` and is shown once.
@@ -34,6 +36,27 @@ pip install -r requirements.txt
 python robita_mcp_client.py                                    # which tools may this key use?
 python robita_mcp_client.py robita_whoami                      # what may this key do?
 python robita_mcp_client.py drive_search '{"query": "offer"}'
+```
+
+The first command lists the tools (shortened):
+
+```text
+drive_read_file                  Read RDrive file
+drive_search                     Search RDrive
+robita_chat                      Ask Robita
+robita_task_status               Check a Robita task
+robita_whoami                    Show current credential & scopes
+skill_list                       List my skills
+```
+
+`robita_whoami` shows what the key may do (shortened):
+
+```json
+{
+  "credentialName": "my first key",
+  "creditLimit": 1000,
+  "effectiveScopes": ["mcp:ask", "mcp:drive-read", "mcp:self"]
+}
 ```
 
 ## 4. Node.js, without packages

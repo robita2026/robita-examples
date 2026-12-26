@@ -4,7 +4,7 @@ For support and sales teams. It says what to answer first and writes the drafts.
 
 ## Try it
 
-1. Run `python tools/pack_skills.py` in the main folder. In Robita, open **Settings ▸ Advanced ▸ My skills**, press **Import** and choose `dist/skills/mail-triage.zip`.
+1. Run `python tools/pack_skills.py` in the main folder. In Robita, open **Settings ▸ Robita's answers ▸ My skills**, press **Import** and choose `dist/skills/mail-triage.zip`.
 2. Open a chat and attach the files from `samples`.
 3. Type `/`, pick **mail-triage** and write: "Sort these mails."
 
